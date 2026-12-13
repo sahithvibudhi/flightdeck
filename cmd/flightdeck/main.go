@@ -54,9 +54,19 @@ func main() {
 			}
 		default:
 			// No TTY (e.g. running under systemd): start anyway and let the
-			// user finish setup in the browser at /setup.
-			log.Println("first-run setup pending — open http://<your-server-ip>:3000 to finish setup in the browser")
+			// user finish setup in the browser, gated by a one-time code.
+			code, err := setup.EnsureSetupCode(dataDir)
+			if err != nil {
+				log.Fatalf("failed to create setup code: %v", err)
+			}
+			log.Printf("first-run setup pending: open http://<your-server-ip>:3000 and enter setup code %s", code)
 		}
+	}
+
+	// A code left over from a setup finished another way (terminal wizard,
+	// env seeding) is never needed again.
+	if !setup.NeedsSetup(database) {
+		setup.ClearSetupCode(dataDir)
 	}
 
 	registerRoutes := func() {

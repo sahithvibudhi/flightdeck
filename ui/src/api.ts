@@ -81,10 +81,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 export const getSetupStatus = () =>
   request<{ needs_setup: boolean }>('/setup/status');
 
-export const completeSetup = (username: string, password: string, domain?: string) =>
+export const completeSetup = (setupCode: string, username: string, password: string, domain?: string) =>
   request<{ token: string }>('/setup', {
     method: 'POST',
-    body: JSON.stringify({ username, password, domain: domain || '' }),
+    body: JSON.stringify({ setup_code: setupCode, username, password, domain: domain || '' }),
   });
 
 export const login = (username: string, password: string) =>
@@ -120,6 +120,9 @@ export interface App {
   created_at: string;
   last_deploy_at?: string;
   last_deploy_status?: string;
+  // "ok" | "mismatch"; absent when unknown (stopped or just started).
+  port_check?: string;
+  listening_ports?: number[];
 }
 
 export const listApps = () => request<App[]>('/apps');

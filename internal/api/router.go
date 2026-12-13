@@ -19,7 +19,7 @@ func NewRouter(database *sql.DB, pm *process.Manager, dataDir string) *chi.Mux {
 	envsHandler := NewEnvsHandler(database)
 	domainsHandler := NewDomainsHandler(database)
 	settingsHandler := NewSettingsHandler(database)
-	setupHandler := NewSetupHandler(database)
+	setupHandler := NewSetupHandler(database, dataDir)
 	tokensHandler := NewTokensHandler(database)
 
 	// Push-to-deploy webhooks authenticate with per-app HMAC secrets

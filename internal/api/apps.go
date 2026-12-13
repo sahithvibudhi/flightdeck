@@ -97,9 +97,20 @@ type appResponse struct {
 	// Latest deployment, if any, so lists can show recency at a glance.
 	LastDeployAt     string `json:"last_deploy_at,omitempty"`
 	LastDeployStatus string `json:"last_deploy_status,omitempty"`
+	// PortCheck says whether the running process group actually listens
+	// on url_port: "ok", "mismatch" (with the ports it does listen on),
+	// or absent when unknown (stopped, just started, or not Linux).
+	PortCheck      string `json:"port_check,omitempty"`
+	ListeningPorts []int  `json:"listening_ports,omitempty"`
 }
 
 func (h *AppsHandler) buildAppResponse(a *db.App) appResponse {
+	return h.buildAppResponseWith(a, h.pm.Snapshot())
+}
+
+// buildAppResponseWith takes a shared process snapshot so list requests
+// read the process table once rather than once per app.
+func (h *AppsHandler) buildAppResponseWith(a *db.App, snap *process.Snapshot) appResponse {
 	domains, _ := db.ListDomains(h.database, a.ID)
 	var domainNames []string
 	for _, d := range domains {
@@ -109,7 +120,7 @@ func (h *AppsHandler) buildAppResponse(a *db.App) appResponse {
 		domainNames = []string{}
 	}
 
-	metrics := h.pm.GetAppMetrics(a.ID)
+	metrics := snap.AppMetrics(a.ID)
 
 	resp := appResponse{
 		ID:            a.ID,
@@ -137,6 +148,9 @@ func (h *AppsHandler) buildAppResponse(a *db.App) appResponse {
 		resp.LastDeployAt = dep.StartedAt
 		resp.LastDeployStatus = dep.Status
 	}
+	if a.Status == "running" {
+		resp.PortCheck, resp.ListeningPorts = snap.PortCheck(a.ID, a.EffectivePort())
+	}
 	return resp
 }
 
@@ -148,8 +162,9 @@ func (h *AppsHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := make([]appResponse, 0, len(apps))
+	snap := h.pm.Snapshot()
 	for _, a := range apps {
-		ar := h.buildAppResponse(&a)
+		ar := h.buildAppResponseWith(&a, snap)
 		// Webhook secrets grant deploy access, so a read-scoped token
 		// must not see them.
 		if isTokenAuth(r) {

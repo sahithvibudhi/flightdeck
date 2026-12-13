@@ -13,7 +13,7 @@ Flightdeck is a control plane for indie developers who deploy to a VPS. Install 
 curl -sSL https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/scripts/install.sh | sudo bash
 ```
 
-Then open `http://your-server-ip:3000` and create your admin account in the browser. That's the whole install.
+Then open `http://your-server-ip:3000`, enter the setup code the installer printed, and create your admin account. That's the whole install.
 
 ![flightdeck demo: dashboard, live deploy with staged log, log filtering, rollback history, theme toggle](docs/screenshots/demo.gif)
 
@@ -27,7 +27,7 @@ Flightdeck is one **17 MB static binary** that idles at about **15 MB of RAM**. 
 
 **No lock-in, no platform risk.** Everything lives in SQLite next to a single binary. Your apps are plain OS processes: if flightdeck stops, crashes, or is upgraded, **your apps keep serving traffic**. Flightdeck re-adopts the running processes when it comes back. If you stop using flightdeck entirely, your apps are still just processes on your server.
 
-**Small attack surface.** One Go binary, one SQLite file, Caddy for TLS. No exposed database, no queue, no PHP runtime. Login is rate-limited, webhooks are HMAC-signed, and the setup endpoint permanently closes after first use.
+**Small attack surface.** One Go binary, one SQLite file, Caddy for TLS. No exposed database, no queue, no PHP runtime. Login is rate-limited, webhooks are HMAC-signed, and first-run setup needs a one-time code from the server, so nobody who finds your IP first can claim it. The setup endpoint permanently closes after first use.
 
 ## How it compares
 
@@ -92,7 +92,7 @@ There's a light theme too: follow the OS or pick one from the navbar:
 curl -sSL https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/scripts/install.sh | sudo bash
 ```
 
-The installer downloads the binary for your architecture (amd64/arm64), verifies its checksum, installs git and Caddy, sets up a systemd service, and starts it. Finish setup in the browser at `http://your-server-ip:3000`. Missed dependencies can always be installed later from the Settings page.
+The installer downloads the binary for your architecture (amd64/arm64), verifies its checksum, installs git and Caddy, sets up a systemd service, and starts it. Finish setup in the browser at `http://your-server-ip:3000` with the setup code it prints (`sudo cat /var/flightdeck/setup-code` if you lose it). Missed dependencies can always be installed later from the Settings page.
 
 Prefer the terminal? Run `sudo flightdeck` interactively and the setup wizard runs there instead. Automating with cloud-init or Ansible? Set `FLIGHTDECK_ADMIN_USER` and `FLIGHTDECK_ADMIN_PASSWORD` in the service environment and setup is fully headless.
 
