@@ -6,7 +6,8 @@ All routes live under `/api`. Every route except login and first-run setup requi
 
 ```
 GET    /api/setup/status            {needs_setup}
-POST   /api/setup                   {username, password, domain?} -> {token}   (first run only)
+POST   /api/setup                   {setup_code, username, password, domain?} -> {token}
+                                    (first run only; code is in <data dir>/setup-code)
 POST   /api/auth/login              {username, password} -> {token}            (rate limited)
 POST   /api/auth/password           {current, new}
 ```

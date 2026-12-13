@@ -1,9 +1,12 @@
 package setup
 
 import (
+	"crypto/rand"
+	"crypto/subtle"
 	"database/sql"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/sahithvibudhi/flightdeck/internal/auth"
@@ -64,4 +67,79 @@ func SeedFromEnv(database *sql.DB) (bool, error) {
 		return false, fmt.Errorf("seed admin from environment: %w", err)
 	}
 	return true, nil
+}
+
+const setupCodeFile = "setup-code"
+
+// Unambiguous alphabet: no 0/O, 1/I/L, so the code survives being read
+// off a terminal and typed into a browser.
+const setupCodeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+/*
+EnsureSetupCode returns the one-time code that browser setup requires,
+creating it on first call. Until setup completes, the panel on :3000 is
+reachable by anyone who finds the IP, and whoever finishes setup first
+can run commands on the server. The code proves the person in the
+browser also has shell access: it is printed by the installer, logged
+to the journal, and stored root-only in the data dir. The file persists
+across restarts so a code already copied stays valid.
+*/
+func EnsureSetupCode(dataDir string) (string, error) {
+	path := filepath.Join(dataDir, setupCodeFile)
+	if b, err := os.ReadFile(path); err == nil {
+		if code := strings.TrimSpace(string(b)); code != "" {
+			return code, nil
+		}
+	}
+
+	raw := make([]byte, 8)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	code := make([]byte, 0, 9)
+	for i, b := range raw {
+		if i == 4 {
+			code = append(code, '-')
+		}
+		code = append(code, setupCodeAlphabet[int(b)%len(setupCodeAlphabet)])
+	}
+
+	if err := os.WriteFile(path, append(code, '\n'), 0600); err != nil {
+		return "", err
+	}
+	return string(code), nil
+}
+
+/*
+CheckSetupCode compares a submitted code against the stored one in
+constant time. Case, spaces, and the dash are ignored. A missing code
+file fails closed.
+*/
+func CheckSetupCode(dataDir, submitted string) bool {
+	b, err := os.ReadFile(filepath.Join(dataDir, setupCodeFile))
+	if err != nil {
+		return false
+	}
+	want := normalizeCode(string(b))
+	got := normalizeCode(submitted)
+	if want == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(want), []byte(got)) == 1
+}
+
+// ClearSetupCode removes the code once setup is done; it is never
+// needed again.
+func ClearSetupCode(dataDir string) {
+	os.Remove(filepath.Join(dataDir, setupCodeFile))
+}
+
+func normalizeCode(s string) string {
+	s = strings.ToUpper(s)
+	return strings.Map(func(r rune) rune {
+		if r == '-' || r == ' ' || r == '\n' || r == '\t' || r == '\r' {
+			return -1
+		}
+		return r
+	}, s)
 }

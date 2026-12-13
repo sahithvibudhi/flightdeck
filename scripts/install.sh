@@ -113,6 +113,17 @@ systemctl restart flightdeck
 
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 
+# flightdeck writes a one-time setup code on first start; the browser
+# setup page asks for it so nobody else can claim a fresh server.
+CODE=""
+for _ in $(seq 1 20); do
+  if [ -s /var/flightdeck/setup-code ]; then
+    CODE=$(cat /var/flightdeck/setup-code)
+    break
+  fi
+  sleep 0.5
+done
+
 echo ""
 echo "flightdeck is installed and running."
 echo ""
@@ -120,4 +131,10 @@ echo "Finish setup in your browser:"
 echo ""
 echo "  http://${IP:-<your-server-ip>}:3000"
 echo ""
+if [ -n "$CODE" ]; then
+  echo "Setup code: ${CODE}"
+  echo ""
+  echo "(Lost it? sudo cat /var/flightdeck/setup-code)"
+  echo ""
+fi
 echo "(You can also run 'sudo flightdeck' in a terminal for interactive setup.)"

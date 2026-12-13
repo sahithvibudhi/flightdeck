@@ -17,30 +17,35 @@ const portCheckGrace = 10 * time.Second
 
 /*
 PortCheck verifies that the app's process group actually listens on the
-given port, entirely from /proc (no lsof or ss dependency). Returns
-"ok", "mismatch" plus the ports the group does listen on, or "" when
-nothing can be said: app not running, still inside the startup grace
-period, or not on Linux.
+given port: group membership comes from the snapshot's ps read, sockets
+from /proc (no lsof or ss dependency). Returns "ok", "mismatch" plus the
+ports the group does listen on, or "" when nothing can be said: app not
+running, still inside the startup grace period, or not on Linux.
 
 This catches the classic first-deploy failure where the app ignores
 $PORT and binds its hardcoded default, which looks healthy in the
 process list while every request 502s.
 */
-func (m *Manager) PortCheck(appID string, port int) (string, []int) {
-	m.mu.Lock()
-	p, running := m.procs[appID]
-	m.mu.Unlock()
-
-	if !running || p.pid <= 0 || time.Since(p.startedAt) < portCheckGrace {
+func (s *Snapshot) PortCheck(appID string, port int) (string, []int) {
+	p := s.proc(appID)
+	if p == nil || time.Since(p.startedAt) < portCheckGrace {
 		return "", nil
 	}
 
-	inodeToPort := listenInodes()
-	if inodeToPort == nil {
+	if !s.inodesRead {
+		s.inodes = listenInodes()
+		s.inodesRead = true
+	}
+	if s.inodes == nil {
 		return "", nil
 	}
 
-	ports := listeningPorts(groupPids(p.pid), inodeToPort)
+	g := s.table().lookup(p.pid)
+	if g == nil {
+		return "", nil
+	}
+
+	ports := listeningPorts(g.pids, s.inodes)
 	for _, lp := range ports {
 		if lp == port {
 			return "ok", ports
@@ -93,44 +98,6 @@ func listenInodes() map[uint64]int {
 		return nil
 	}
 	return inodes
-}
-
-/*
-groupPids returns the pids whose process group matches pgid, by reading
-/proc/<pid>/stat. The comm field can contain spaces and parentheses, so
-parsing starts after the last ')': state pgid is the second field from
-there.
-*/
-func groupPids(pgid int) []int {
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return nil
-	}
-
-	var pids []int
-	for _, e := range entries {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil {
-			continue
-		}
-		data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-		if err != nil {
-			continue
-		}
-		rest := string(data)
-		if i := strings.LastIndex(rest, ")"); i >= 0 {
-			rest = rest[i+1:]
-		}
-		fields := strings.Fields(rest)
-		// After ')': state ppid pgrp ...
-		if len(fields) < 3 {
-			continue
-		}
-		if g, err := strconv.Atoi(fields[2]); err == nil && g == pgid {
-			pids = append(pids, pid)
-		}
-	}
-	return pids
 }
 
 /*

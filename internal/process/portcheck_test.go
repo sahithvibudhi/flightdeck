@@ -3,8 +3,8 @@ package process
 import (
 	"net"
 	"os"
-	"syscall"
 	"testing"
+	"time"
 )
 
 // The test process opens a real listener and the /proc plumbing must
@@ -36,21 +36,40 @@ func TestListeningPortsFindsOwnListener(t *testing.T) {
 	t.Fatalf("port %d not found in %v", want, ports)
 }
 
-func TestGroupPidsIncludesSelfGroup(t *testing.T) {
-	if _, err := os.Stat("/proc/self/stat"); err != nil {
-		t.Skip("no /proc on this platform")
+// End to end through a Snapshot: the test process stands in for an app,
+// so ps, the pid fallback, and the socket scan all run for real.
+func TestSnapshotPortCheckAndMetrics(t *testing.T) {
+	if _, err := os.Stat("/proc/net/tcp"); err != nil {
+		t.Skip("no /proc/net/tcp on this platform")
 	}
 
-	pgid, err := syscall.Getpgid(os.Getpid())
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		t.Skipf("getpgid: %v", err)
+		t.Fatalf("listen: %v", err)
 	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
 
-	pids := groupPids(pgid)
-	for _, p := range pids {
-		if p == os.Getpid() {
-			return
-		}
+	m := &Manager{procs: map[string]*proc{
+		"app":     {pid: os.Getpid(), startedAt: time.Now().Add(-time.Minute)},
+		"booting": {pid: os.Getpid(), startedAt: time.Now()},
+	}}
+	snap := m.Snapshot()
+
+	if got, _ := snap.PortCheck("app", port); got != "ok" {
+		t.Errorf("PortCheck on the bound port = %q, want ok", got)
 	}
-	t.Fatalf("own pid %d not in group %d listing %v", os.Getpid(), pgid, pids)
+	got, ports := snap.PortCheck("app", 1)
+	if got != "mismatch" || len(ports) == 0 {
+		t.Errorf("PortCheck on an unbound port = %q %v, want mismatch with ports", got, ports)
+	}
+	if got, _ := snap.PortCheck("booting", 1); got != "" {
+		t.Errorf("PortCheck inside the grace period = %q, want empty", got)
+	}
+	if got, _ := snap.PortCheck("missing", port); got != "" {
+		t.Errorf("PortCheck for a stopped app = %q, want empty", got)
+	}
+	if mt := snap.AppMetrics("app"); mt.Memory <= 0 {
+		t.Errorf("AppMetrics memory = %v, want > 0", mt.Memory)
+	}
 }

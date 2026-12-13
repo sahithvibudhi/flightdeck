@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { getSetupStatus, completeSetup, setToken } from '../api';
 
 export default function Setup() {
+  const [setupCode, setSetupCode] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -22,6 +23,10 @@ export default function Setup() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError('');
+    if (!setupCode.trim()) {
+      setError('Enter the setup code from the install output');
+      return;
+    }
     if (password.length < 8) {
       setError('Password must be at least 8 characters');
       return;
@@ -32,7 +37,7 @@ export default function Setup() {
     }
     setLoading(true);
     try {
-      const res = await completeSetup(username, password, domain);
+      const res = await completeSetup(setupCode, username, password, domain);
       setToken(res.token);
       navigate('/');
     } catch (err) {
@@ -51,6 +56,22 @@ export default function Setup() {
         </p>
         <form onSubmit={handleSubmit}>
           <div className="form-group">
+            <label htmlFor="setup-code">Setup code</label>
+            <input
+              id="setup-code"
+              type="text"
+              value={setupCode}
+              onChange={e => setSetupCode(e.target.value)}
+              placeholder="XXXX-XXXX"
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+            />
+            <p className="form-hint">
+              Printed at the end of the install. Lost it? Run <code>sudo cat /var/flightdeck/setup-code</code> on the server.
+            </p>
+          </div>
+          <div className="form-group">
             <label htmlFor="setup-username">Username</label>
             <input
               id="setup-username"
@@ -58,7 +79,6 @@ export default function Setup() {
               value={username}
               onChange={e => setUsername(e.target.value)}
               placeholder="admin"
-              autoFocus
             />
           </div>
           <div className="form-group">
