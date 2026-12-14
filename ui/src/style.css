@@ -1548,3 +1548,24 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
     transition-duration: 0.01ms !important;
   }
 }
+
+/* MCP connect card */
+.mcp-intro { margin-bottom: 12px; }
+.mcp-create { margin-bottom: 8px; }
+.mcp-create select { width: auto; }
+.mcp-snippet { margin-top: 14px; }
+.mcp-snippet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.mcp-code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.mcp-warn { margin-top: 12px; color: var(--warning, #d97706); }

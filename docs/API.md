@@ -1,6 +1,8 @@
 # API reference
 
-All routes live under `/api`. Every route except login and first-run setup requires `Authorization: Bearer <jwt>`.
+All routes live under `/api`. Every route except login and first-run setup requires `Authorization: Bearer <token>`, where the token is either the login JWT or an API token from Settings.
+
+API tokens start with `fd_` and carry a scope: `read` allows GET requests, `deploy` adds start, stop, restart, pull, deploy, and rollback, and `admin` allows everything except managing tokens. Coding agents can use the same tokens over [MCP](MCP.md).
 
 ## Setup and auth
 

@@ -26,6 +26,10 @@ func NewRouter(database *sql.DB, pm *process.Manager, dataDir string) *chi.Mux {
 	// instead of JWTs, so they live outside /api.
 	r.Post("/hooks/{id}", appsHandler.Webhook)
 
+	// MCP for coding agents; tools replay REST calls through r, so they
+	// inherit its auth and scope checks (see mcp.go).
+	r.Handle("/mcp", newMCPHandler(database, r))
+
 	r.Route("/api", func(r chi.Router) {
 		r.Post("/auth/login", authHandler.Login)
 		r.Get("/setup/status", setupHandler.Status)
