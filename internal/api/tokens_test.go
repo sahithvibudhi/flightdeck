@@ -89,7 +89,7 @@ func TestTokens_CreateValidation(t *testing.T) {
 		{Name: "", Scope: "read"},
 		{Name: "   ", Scope: "read"},
 		{Name: strings.Repeat("a", 61), Scope: "read"},
-		{Name: "ok", Scope: "admin"},
+		{Name: "ok", Scope: "root"},
 	}
 	for _, c := range cases {
 		body, _ := json.Marshal(c)

@@ -47,6 +47,7 @@ If you want 280+ one-click services, teams, and multi-server orchestration, use 
 
 ## What it does
 
+- **Works with your coding agent**: flightdeck is an MCP server, so Claude Code or Cursor can deploy, read logs, roll back, and debug for you. Connect it from Settings in one copy-paste ([docs](docs/MCP.md))
 - **Deploy apps** from GitHub, a zip upload, or a directory already on the server
 - **Push-to-deploy**: every app gets an HMAC-signed webhook URL; push to GitHub and it pulls, rebuilds, restarts
 - **Zero-downtime deploys**: set a health check path and deploys start the new process, wait for it to pass, switch traffic, then stop the old one
@@ -122,6 +123,7 @@ To enable push-to-deploy, copy the webhook URL from the app page into your GitHu
 
 - [Architecture](docs/ARCHITECTURE.md): how the single binary, Caddy, SQLite, and app processes fit together
 - [API reference](docs/API.md): every endpoint, including webhooks and the SSE log stream
+- [MCP](docs/MCP.md): connect Claude Code, Cursor, or any MCP client
 - [Roadmap](docs/ROADMAP.md): what's next and what's deliberately out of scope
 - [Research](docs/RESEARCH.md): the competitive analysis behind flightdeck's positioning
 - [Contributing](CONTRIBUTING.md): conventions, project structure, and the OrbStack workflow

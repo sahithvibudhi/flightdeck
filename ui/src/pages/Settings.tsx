@@ -11,6 +11,7 @@ import { toast } from '../components/toastBus';
 import { relativeTime, exactTime } from '../lib/time';
 import ConfirmDialog from '../components/ConfirmDialog';
 import Layout from '../components/Layout';
+import McpCard from '../components/McpCard';
 
 export default function Settings() {
   const [settings, setSettings] = useState<SettingsType | null>(null);
@@ -386,8 +387,9 @@ export default function Settings() {
           <div className="card">
             <h2>API Tokens</h2>
             <p className="form-hint" style={{ marginBottom: 12 }}>
-              Revocable tokens for CLI and CI use. <code>read</code> allows GET requests;
-              <code> deploy</code> also allows start, stop, restart, pull, and deploy.
+              Revocable tokens for scripts, CI, and agents. <code>read</code> allows GET requests;
+              <code> deploy</code> also allows start, stop, restart, pull, deploy, and rollback;
+              <code> admin</code> allows everything except managing tokens.
             </p>
 
             {newToken && (
@@ -440,11 +442,14 @@ export default function Settings() {
                 <select id="token-scope" value={tokenScope} onChange={e => setTokenScope(e.target.value)}>
                   <option value="read">read</option>
                   <option value="deploy">deploy</option>
+                  <option value="admin">admin</option>
                 </select>
               </div>
               <button type="submit" className="btn btn-primary btn-sm" disabled={!tokenName.trim()}>Create token</button>
             </form>
           </div>
+
+          <McpCard onTokenCreated={async () => setApiTokens(await listApiTokens())} />
 
           <span className="settings-group-title">Security</span>
 
