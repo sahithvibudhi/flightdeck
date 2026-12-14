@@ -68,7 +68,7 @@ export default function Setup() {
               autoFocus
             />
             <p className="form-hint">
-              Printed at the end of the install. Lost it? Run <code>sudo cat /var/flightdeck/setup-code</code> on the server.
+              Printed at the end of the install. Lost it? Run <code>sudo flightdeck setup-code</code> on the server.
             </p>
           </div>
           <div className="form-group">
