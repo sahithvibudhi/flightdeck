@@ -83,8 +83,8 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name must be 60 characters or less"})
 		return
 	}
-	if req.Scope != "read" && req.Scope != "deploy" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "scope must be read or deploy"})
+	if req.Scope != "read" && req.Scope != "deploy" && req.Scope != "admin" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "scope must be read, deploy, or admin"})
 		return
 	}
 

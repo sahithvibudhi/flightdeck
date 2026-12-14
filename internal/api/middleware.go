@@ -72,15 +72,20 @@ func requestToken(r *http.Request) string {
 	return r.URL.Query().Get("token")
 }
 
-var deployActionPath = regexp.MustCompile(`^/api/apps/[^/]+/(start|stop|restart|pull|deploy)$`)
+var deployActionPath = regexp.MustCompile(`^/api/apps/[^/]+/(start|stop|restart|pull|deploy|deployments/[^/]+/rollback)$`)
 
 func tokenAllowed(scope, method, path string) bool {
 	// Token management always requires the admin JWT.
 	if strings.HasPrefix(path, "/api/tokens") {
 		return false
 	}
+	switch scope {
+	case "admin":
+		// Everything the dashboard can do, except minting more tokens.
+		return true
+	}
 	// Settings hold panel credentials (git token, notification secrets),
-	// so even read scope stays out.
+	// so read and deploy scopes stay out.
 	if strings.HasPrefix(path, "/api/settings") {
 		return false
 	}
