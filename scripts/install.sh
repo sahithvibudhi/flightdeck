@@ -134,7 +134,7 @@ echo ""
 if [ -n "$CODE" ]; then
   echo "Setup code: ${CODE}"
   echo ""
-  echo "(Lost it? sudo cat /var/flightdeck/setup-code)"
+  echo "(Lost it? sudo flightdeck setup-code)"
   echo ""
 fi
 echo "(You can also run 'sudo flightdeck' in a terminal for interactive setup.)"

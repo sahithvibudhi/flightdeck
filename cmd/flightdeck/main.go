@@ -29,6 +29,10 @@ func main() {
 		dataDir = defaultDataDir
 	}
 
+	if runCLI(os.Args[1:], dataDir) {
+		return
+	}
+
 	if err := os.MkdirAll(filepath.Join(dataDir, "apps"), 0755); err != nil {
 		log.Fatalf("failed to create data directory: %v", err)
 	}

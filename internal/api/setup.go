@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
-	"path/filepath"
 
 	"github.com/sahithvibudhi/flightdeck/internal/auth"
 	"github.com/sahithvibudhi/flightdeck/internal/db"
@@ -60,7 +59,7 @@ func (h *SetupHandler) Complete(w http.ResponseWriter, r *http.Request) {
 	}
 	if !setup.CheckSetupCode(h.dataDir, req.SetupCode) {
 		h.limiter.recordFailure(ip)
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "wrong setup code. Find it with: sudo cat " + filepath.Join(h.dataDir, "setup-code")})
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "wrong setup code. Find it on the server with: sudo flightdeck setup-code"})
 		return
 	}
 

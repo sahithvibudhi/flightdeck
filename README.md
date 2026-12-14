@@ -93,7 +93,7 @@ There's a light theme too: follow the OS or pick one from the navbar:
 curl -sSL https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/scripts/install.sh | sudo bash
 ```
 
-The installer downloads the binary for your architecture (amd64/arm64), verifies its checksum, installs git and Caddy, sets up a systemd service, and starts it. Finish setup in the browser at `http://your-server-ip:3000` with the setup code it prints (`sudo cat /var/flightdeck/setup-code` if you lose it). Missed dependencies can always be installed later from the Settings page.
+The installer downloads the binary for your architecture (amd64/arm64), verifies its checksum, installs git and Caddy, sets up a systemd service, and starts it. Finish setup in the browser at `http://your-server-ip:3000` with the setup code it prints (`sudo flightdeck setup-code` if you lose it). Missed dependencies can always be installed later from the Settings page.
 
 Prefer the terminal? Run `sudo flightdeck` interactively and the setup wizard runs there instead. Automating with cloud-init or Ansible? Set `FLIGHTDECK_ADMIN_USER` and `FLIGHTDECK_ADMIN_PASSWORD` in the service environment and setup is fully headless.
 
@@ -106,6 +106,20 @@ curl -sSL https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/script
 ```
 
 Your data in `/var/flightdeck` is kept unless you pass `--purge`, and running apps are not stopped.
+
+## Command line
+
+The binary doubles as a small admin CLI on the server:
+
+```bash
+sudo flightdeck upgrade          # install the latest release, verify its checksum, restart; apps keep running
+flightdeck upgrade --check       # just report whether a newer release exists
+sudo flightdeck setup-code       # print the one-time code for browser setup
+sudo flightdeck reset-password   # locked out? set a new admin password
+flightdeck version
+```
+
+Everything else (apps, deploys, logs, domains) is in the dashboard, the [API](docs/API.md), and [MCP](docs/MCP.md) for coding agents.
 
 ## Deploying an app
 
