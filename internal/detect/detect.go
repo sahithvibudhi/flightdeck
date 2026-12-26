@@ -117,7 +117,15 @@ func (s source) node() Result {
 	}
 
 	if pkg.Scripts["start"] != "" && !devServer(pkg.Scripts["start"]) {
-		r.Start = run + " start"
+		r.Start = "npm start"
+		if r.Runtime == "Bun" {
+			r.Start = "bun run start"
+		}
+		// A plain node script runs as is: a package manager that stays
+		// around as its parent can cost more memory than the app.
+		if script := pkg.Scripts["start"]; strings.HasPrefix(script, "node ") && pkg.Scripts["prestart"] == "" && r.Runtime != "Bun" {
+			r.Start = script
+		}
 		return r
 	}
 	// No server of its own: serve what the build produced.

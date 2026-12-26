@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  listApps, getSystemInfo, getServerMetrics, createSampleApp, errMsg,
+  listApps, getSystemInfo, getServerMetrics, createSampleApp, installRuntime, errMsg,
   type App, type SystemInfo, type ServerMetricsHistory,
 } from '../api';
 import { relativeTime, exactTime, parseTimestamp } from '../lib/time';
 import { repoLabel } from '../lib/repo';
+import { appUrl } from '../lib/appUrl';
+import { toast } from '../components/toastBus';
 import Layout from '../components/Layout';
 
 function formatMemory(mb: number): string {
@@ -33,6 +35,8 @@ shape instead of a flat floor against total capacity.
 */
 function Sparkline({ data, max }: { data: number[]; max?: number }) {
   const bars = data.slice(-30);
+  // Two or three wide blocks say nothing; wait for a real trend.
+  if (bars.length < 10) return null;
   const ceil = max || Math.max(...bars, 0.001) * 1.2;
   return (
     <div className="sparkline">
@@ -61,7 +65,8 @@ export default function Apps() {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('name');
   const [sampleLoading, setSampleLoading] = useState(false);
-  const [sampleError, setSampleError] = useState('');
+  const [repo, setRepo] = useState('');
+  const [fixingCaddy, setFixingCaddy] = useState(false);
   const navigate = useNavigate();
 
   const loadAll = useCallback(async () => {
@@ -94,14 +99,25 @@ export default function Apps() {
 
   async function handleDeploySample() {
     setSampleLoading(true);
-    setSampleError('');
     try {
       const app = await createSampleApp();
       navigate(`/apps/${app.id}`);
     } catch (err) {
-      setSampleError(errMsg(err));
+      toast(errMsg(err), 'error');
     } finally {
       setSampleLoading(false);
+    }
+  }
+
+  async function handleFixCaddy() {
+    setFixingCaddy(true);
+    try {
+      await installRuntime('caddy');
+      await loadAll();
+    } catch (err) {
+      toast(errMsg(err), 'error');
+    } finally {
+      setFixingCaddy(false);
     }
   }
 
@@ -134,10 +150,10 @@ export default function Apps() {
 
         {system && !system.caddy.running && (
           <div className="warning-banner fade-in">
-            <span>
-              Caddy isn't running — domains and automatic SSL are disabled.
-            </span>
-            <Link to="/settings" className="warning-banner-link">Install from Settings →</Link>
+            <span>Domains and HTTPS are off because Caddy, the web server, isn't running.</span>
+            <button className="btn btn-secondary btn-sm" onClick={handleFixCaddy} disabled={fixingCaddy}>
+              {fixingCaddy ? <><span className="spinner" /> Setting up...</> : 'Set it up'}
+            </button>
           </div>
         )}
 
@@ -145,7 +161,7 @@ export default function Apps() {
           <div className="server-overview">
             {[0, 1, 2, 3].map(i => <div key={i} className="skeleton skeleton-stat" />)}
           </div>
-        ) : latest && metrics && (
+        ) : latest && metrics && apps.length > 0 && (
           <div className="server-overview fade-in">
             <div className="server-stat">
               <span className="server-stat-label">CPU</span>
@@ -182,7 +198,7 @@ export default function Apps() {
           </div>
         )}
 
-        <div className="page-header">
+        {apps.length > 0 && <div className="page-header">
           <span className="page-title">Apps</span>
           {apps.length > 1 && (
             <div className="flex-center gap-sm">
@@ -206,7 +222,7 @@ export default function Apps() {
               </select>
             </div>
           )}
-        </div>
+        </div>}
 
         {!loaded ? (
           <div className="app-grid">
@@ -240,39 +256,10 @@ export default function Apps() {
                       </span>
                       <span className="app-card-metric-label">Memory</span>
                     </div>
-                    <div className="app-card-metric">
-                      <span className="app-card-metric-value">:{app.url_port}</span>
-                      <span className="app-card-metric-label">Port</span>
-                    </div>
                   </div>
 
                   <div className="app-card-footer">
-                    {app.domains.length > 0 ? (
-                      <div className="app-card-domains">
-                        {app.domains.map(d => (
-                          <a
-                            key={d}
-                            className="app-card-domain app-card-domain-link"
-                            href={`https://${d}`}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            {d}
-                          </a>
-                        ))}
-                      </div>
-                    ) : (app.status === 'running' && system?.server_ip ? (
-                      <div className="app-card-domains">
-                        <a
-                          className="app-card-domain app-card-domain-link"
-                          href={`http://${system.server_ip}:${app.url_port}`}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {system.server_ip}:{app.url_port}
-                        </a>
-                      </div>
-                    ) : <span />)}
+                    <CardUrl app={app} system={system} />
                     {app.last_deploy_at ? (
                       <span
                         className={`app-card-deployed ${app.last_deploy_status === 'failed' ? 'app-card-deployed-failed' : ''}`}
@@ -293,27 +280,43 @@ export default function Apps() {
             <p className="list-empty">No apps match "{query}".</p>
           )
         ) : (
-          <div className="empty-state">
-            <p style={{ fontSize: 15, marginBottom: 8 }}>Your server is ready</p>
-            <p>Three steps from here to a live app:</p>
-            <ol className="getting-started">
-              <li><span className="getting-started-num">1</span> Deploy an app from GitHub, a zip file, or a directory on this server</li>
-              <li><span className="getting-started-num">2</span> Point a DNS record here and add the domain — SSL is automatic</li>
-              <li><span className="getting-started-num">3</span> Paste the app's webhook URL into GitHub for push-to-deploy</li>
-            </ol>
-            <Link to="/deploy" className="btn btn-primary btn-sm">
-              Deploy your first app
-            </Link>
-            <button className="btn btn-secondary btn-sm" style={{ marginTop: 12 }} onClick={handleDeploySample} disabled={sampleLoading}>
-              {sampleLoading ? <span className="spinner" /> : 'Deploy a sample app instead'}
-            </button>
-            {sampleError && <p className="error-msg">{sampleError}</p>}
-            <Link to="/settings" className="btn-text" style={{ marginTop: 12, fontSize: 12 }}>
-              or set up runtimes and tokens in Settings
-            </Link>
+          <div className="first-app fade-in">
+            <h1 className="step-title">Deploy your first app</h1>
+            <p className="step-subtitle">Paste a Git repository. Flightdeck works out how to build and run it.</p>
+            <form
+              className="first-app-form"
+              onSubmit={e => { e.preventDefault(); navigate(`/deploy?repo=${encodeURIComponent(repo.trim())}`); }}
+            >
+              <input
+                className="input-lg"
+                aria-label="Repository URL"
+                value={repo}
+                onChange={e => setRepo(e.target.value)}
+                placeholder="https://github.com/you/your-app"
+                autoFocus
+              />
+              <button type="submit" className="btn btn-primary btn-lg" disabled={!repo.trim()}>Continue</button>
+            </form>
+            <div className="first-app-alt">
+              <button className="btn-link" onClick={handleDeploySample} disabled={sampleLoading}>
+                {sampleLoading ? 'Starting...' : 'Try a sample app'}
+              </button>
+              <Link to="/deploy" className="btn-link">Upload a zip or use a folder</Link>
+              <Link to="/settings?tab=agents" className="btn-link">Deploy with a coding agent</Link>
+            </div>
           </div>
         )}
       </div>
     </Layout>
+  );
+}
+
+function CardUrl({ app, system }: { app: App; system: SystemInfo | null }) {
+  const url = app.status === 'running' || app.domains.length > 0 ? appUrl(app, system) : null;
+  if (!url) return <span />;
+  return (
+    <a className="app-card-domain app-card-domain-link" href={url.href} target="_blank" rel="noreferrer" title={url.label}>
+      {url.label}
+    </a>
   );
 }

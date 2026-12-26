@@ -64,7 +64,7 @@ export default function McpCard({ onTokenCreated }: { onTokenCreated: () => void
 
   return (
     <div className="card">
-      <h2>Connect an AI agent</h2>
+      <h2>Connect a coding agent</h2>
       <p className="form-hint mcp-intro">
         flightdeck is an MCP server. Connect Claude Code, Cursor, or any MCP client and it can list apps,
         read logs, deploy, roll back, and debug for you. <code>read</code> tokens only look,{' '}
@@ -98,7 +98,7 @@ export default function McpCard({ onTokenCreated }: { onTokenCreated: () => void
 
       {insecure && (
         <p className="form-hint mcp-warn">
-          This panel is on plain http, so the token travels unencrypted. Set a panel domain above to get HTTPS
+          This panel is on plain http, so the token travels unencrypted. Set a dashboard domain under Server to get HTTPS
           before connecting from outside this network.
         </p>
       )}

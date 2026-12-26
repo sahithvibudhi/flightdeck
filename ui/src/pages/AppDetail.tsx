@@ -1,17 +1,20 @@
 import { useState, useEffect, useRef, useCallback, type FormEvent } from 'react';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  getApp, deleteApp, startApp, stopApp, restartApp, pullApp, updateApp,
+  getApp, deleteApp, startApp, stopApp, restartApp, updateApp, uploadZip,
   getAppLogs, streamAppLogs, listEnvs, replaceEnvs, listDomains, addDomain, removeDomain,
   listDeployments, deployApp, rollbackDeployment, getDeploymentLogs, streamDeploymentLogs,
   rotateWebhookSecret, getSystemInfo, errMsg, findInvalidEnv,
   type App, type EnvVar, type DomainEntry, type Deployment, type SystemInfo,
 } from '../api';
-import { EyeIcon, EyeOffIcon, ExternalLinkIcon, ChevronIcon } from '../components/Icons';
+import { ExternalLinkIcon, ChevronIcon } from '../components/Icons';
 import { toast } from '../components/toastBus';
 import { relativeTime, exactTime, duration } from '../lib/time';
-import { parseEnvText, mergeEnvs } from '../lib/env';
+import { appUrl, serverHost } from '../lib/appUrl';
+import { repoLabel } from '../lib/repo';
 import ConfirmDialog from '../components/ConfirmDialog';
+import DeployPanel, { type DeployState } from '../components/DeployPanel';
+import EnvEditor from '../components/EnvEditor';
 import Layout from '../components/Layout';
 import LogViewer from '../components/LogViewer';
 
@@ -27,12 +30,6 @@ const TAB_KEYS: Tab[] = ['overview', 'logs', 'deployments', 'configuration'];
 
 function isTab(v: string | null): v is Tab {
   return !!v && (TAB_KEYS as string[]).includes(v);
-}
-
-interface DeployPanel {
-  depId: string;
-  lines: string[];
-  running: boolean;
 }
 
 export default function AppDetail() {
@@ -58,8 +55,6 @@ export default function AppDetail() {
   const [envsDirtySince, setEnvsDirtySince] = useState(false);
   const [envsEdited, setEnvsEdited] = useState(false);
   const [confirmingRotate, setConfirmingRotate] = useState(false);
-  const [pulling, setPulling] = useState(false);
-  const [pullOutput, setPullOutput] = useState('');
   const [actionLoading, setActionLoading] = useState('');
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState('');
@@ -70,7 +65,6 @@ export default function AppDetail() {
   const [editBranch, setEditBranch] = useState('');
   const [editWorkDir, setEditWorkDir] = useState('');
   const [editHealthPath, setEditHealthPath] = useState('');
-  const [shownEnvValues, setShownEnvValues] = useState<Set<number>>(new Set());
   const [deployments, setDeployments] = useState<Deployment[]>([]);
   const [expandedDep, setExpandedDep] = useState<string | null>(null);
   const [expandedDepLines, setExpandedDepLines] = useState<string[]>([]);
@@ -79,7 +73,7 @@ export default function AppDetail() {
   const [confirmingAction, setConfirmingAction] = useState<'stop' | 'restart' | null>(null);
   const [rollbackTarget, setRollbackTarget] = useState<Deployment | null>(null);
   const [system, setSystem] = useState<SystemInfo | null>(null);
-  const [deployPanel, setDeployPanel] = useState<DeployPanel | null>(null);
+  const [deployPanel, setDeployPanel] = useState<DeployState | null>(null);
   const deployStreamRef = useRef<EventSource | null>(null);
 
   useEffect(() => {
@@ -133,7 +127,7 @@ export default function AppDetail() {
   */
   const followDeploy = useCallback((depId: string) => {
     deployStreamRef.current?.close();
-    setDeployPanel({ depId, lines: [], running: true });
+    setDeployPanel({ depId, lines: [], status: 'running' });
     const source = streamDeploymentLogs(id!, depId);
     deployStreamRef.current = source;
 
@@ -146,28 +140,29 @@ export default function AppDetail() {
     };
     source.addEventListener('done', () => {
       source.close();
-      setDeployPanel(prev => (prev && prev.depId === depId ? { ...prev, running: false } : prev));
-      Promise.all([loadApp(), loadDeployments(), loadLogs()]).then(() => {
-        listDeployments(id!).then(deps => {
-          const dep = deps.find(d => d.id === depId);
-          if (dep?.status === 'success') toast('Deploy succeeded');
-          else if (dep?.status === 'failed') toast('Deploy failed. Check the deploy log.', 'error');
-        }).catch(() => { /* transient */ });
-      });
+      listDeployments(id!).then(deps => {
+        setDeployments(deps);
+        const dep = deps.find(d => d.id === depId);
+        setDeployPanel(prev => prev && prev.depId === depId
+          ? { ...prev, status: dep?.status, detail: dep?.detail }
+          : prev);
+      }).catch(() => { /* transient */ });
+      loadApp();
+      loadLogs();
     });
     source.onerror = () => {
       // Stream dropped (proxy, restart); the poller keeps history fresh.
       source.close();
-      setDeployPanel(prev => (prev && prev.depId === depId ? { ...prev, running: false } : prev));
+      setDeployPanel(prev => (prev && prev.depId === depId ? { ...prev, status: undefined } : prev));
     };
-  }, [id, loadApp, loadDeployments, loadLogs]);
+  }, [id, loadApp, loadLogs]);
 
   useEffect(() => () => deployStreamRef.current?.close(), []);
 
   // Attach to deploys started elsewhere (webhooks, another tab).
   useEffect(() => {
     const running = deployments.find(d => d.status === 'running');
-    if (running && (!deployPanel || (deployPanel.depId !== running.id && !deployPanel.running))) {
+    if (running && (!deployPanel || (deployPanel.depId !== running.id && deployPanel.status !== 'running'))) {
       followDeploy(running.id);
     }
   }, [deployments, deployPanel, followDeploy]);
@@ -208,19 +203,6 @@ export default function AppDetail() {
     }
   }
 
-  async function handlePull() {
-    setPullOutput('');
-    setPulling(true);
-    try {
-      const res = await pullApp(id!);
-      setPullOutput(res.output);
-    } catch (err) {
-      toast(errMsg(err), 'error');
-    } finally {
-      setPulling(false);
-    }
-  }
-
   async function handleDeploy() {
     try {
       const res = await deployApp(id!);
@@ -228,6 +210,18 @@ export default function AppDetail() {
       await loadDeployments();
     } catch (err) {
       toast(errMsg(err), 'error');
+    }
+  }
+
+  async function handleUpload(file: File) {
+    setActionLoading('upload');
+    try {
+      await uploadZip(id!, file);
+      await handleDeploy();
+    } catch (err) {
+      toast(errMsg(err), 'error');
+    } finally {
+      setActionLoading('');
     }
   }
 
@@ -291,50 +285,6 @@ export default function AppDetail() {
     }
   }
 
-  function updateEnv(index: number, field: 'key' | 'value', val: string) {
-    const updated = [...envs];
-    updated[index] = { ...updated[index], [field]: val };
-    setEnvs(updated);
-    setEnvsEdited(true);
-  }
-
-  function addEnvRow() {
-    setEnvs([...envs, { key: '', value: '' }]);
-    setEnvsEdited(true);
-  }
-
-  function removeEnvRow(index: number) {
-    setEnvs(envs.filter((_, i) => i !== index));
-    setEnvsEdited(true);
-  }
-
-  // Paste a whole .env file and merge it over the current list.
-  function importEnvText() {
-    const text = window.prompt('Paste .env contents (KEY=VALUE lines):');
-    if (!text) return;
-    const imported = parseEnvText(text);
-    if (imported.length === 0) {
-      setEnvError('No KEY=VALUE lines found in the pasted text');
-      return;
-    }
-    setEnvError('');
-    setEnvs(mergeEnvs(envs, imported));
-    setEnvsEdited(true);
-    toast(`Imported ${imported.length} variable${imported.length === 1 ? '' : 's'}. Review and save.`);
-  }
-
-  function toggleEnvVisibility(index: number) {
-    setShownEnvValues(prev => {
-      const next = new Set(prev);
-      if (next.has(index)) {
-        next.delete(index);
-      } else {
-        next.add(index);
-      }
-      return next;
-    });
-  }
-
   async function saveEnvs(e: FormEvent) {
     e.preventDefault();
     setEnvError('');
@@ -368,7 +318,7 @@ export default function AppDetail() {
       await addDomain(id!, domain);
       setNewDomain('');
       await loadDomains();
-      toast('Domain added — SSL certificate provisions automatically');
+      toast('Domain added. HTTPS turns on once its DNS points here.');
     } catch (err) {
       setDomainError(errMsg(err));
     }
@@ -401,7 +351,11 @@ export default function AppDetail() {
 
   async function handleSaveConfig(e: FormEvent) {
     e.preventDefault();
+    if (!app) return;
     setConfigError('');
+    // These only take effect once the code is fetched and built again.
+    const needsDeploy = editBranch !== (app.branch || '') || editRepoUrl !== (app.repo_url || '')
+      || editBuildCmd !== (app.build_command || '');
     try {
       await updateApp(id!, {
         name: editName,
@@ -415,7 +369,7 @@ export default function AppDetail() {
       });
       setEditing(false);
       await loadApp();
-      toast('Configuration saved');
+      toast(needsDeploy ? 'Saved. Deploy to apply it.' : 'Saved. Restart to apply it.');
     } catch (err) {
       setConfigError(errMsg(err));
     }
@@ -449,6 +403,11 @@ export default function AppDetail() {
     );
   }
 
+  const url = appUrl(app, system);
+  const host = serverHost(system);
+  const deploying = deployPanel?.status === 'running';
+  const status = deploying && app.status !== 'running' ? 'deploying' : app.status;
+  const uploaded = !app.repo_url && !app.work_dir;
   const liveDeployId = deployments.find(d => d.status === 'success')?.id;
 
   const tabs: { key: Tab; label: string; count?: number }[] = [
@@ -465,49 +424,41 @@ export default function AppDetail() {
           <div className="app-detail-title">
             <div className="app-detail-name" title={app.name}>{app.name}</div>
             <div className="app-detail-meta">
-              <span className={`badge badge-${app.status}`}>{app.status}</span>
-              <span>port {app.port}</span>
-              {app.repo_url
-                ? <span>{app.branch || 'main'}</span>
-                : <span style={{ opacity: 0.5 }}>manual deploy</span>
-              }
-              {app.status === 'running' && (domains.length > 0 || system?.server_ip) && (
-                <a
-                  className="app-url"
-                  href={domains.length > 0 ? `https://${domains[0].domain}` : `http://${system!.server_ip}:${app.url_port}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {domains.length > 0 ? domains[0].domain : `${system!.server_ip}:${app.url_port}`}
+              <span className={`badge badge-${status}`}>{status}</span>
+              {app.status === 'running' && url && (
+                <a className="app-url" href={url.href} target="_blank" rel="noreferrer">
+                  {url.label}
                   <ExternalLinkIcon />
                 </a>
               )}
             </div>
           </div>
           <div className="app-actions">
-            {app.repo_url && (
-              <>
-                <button
-                  className="btn btn-primary btn-sm"
-                  onClick={handleDeploy}
-                  disabled={!!actionLoading || deployPanel?.running}
-                >
-                  Deploy
-                </button>
-                <button
-                  className="btn btn-secondary btn-sm"
-                  onClick={handlePull}
-                  disabled={pulling}
-                >
-                  {pulling ? <><span className="spinner" /> Pulling...</> : 'Pull'}
-                </button>
-              </>
+            {uploaded ? (
+              <label className="btn btn-primary btn-sm">
+                {actionLoading === 'upload' ? <span className="spinner" /> : 'Upload new version'}
+                <input
+                  type="file"
+                  accept=".zip"
+                  className="visually-hidden"
+                  disabled={!!actionLoading || deploying}
+                  onChange={e => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (f) handleUpload(f);
+                  }}
+                />
+              </label>
+            ) : (
+              <button className="btn btn-primary btn-sm" onClick={handleDeploy} disabled={!!actionLoading || deploying}>
+                Deploy
+              </button>
             )}
             {app.status !== 'running' ? (
               <button
-                className="btn btn-primary btn-sm"
+                className="btn btn-secondary btn-sm"
                 onClick={() => handleAction('start', () => startApp(id!))}
-                disabled={!!actionLoading}
+                disabled={!!actionLoading || deploying}
               >
                 {actionLoading === 'start' ? <span className="spinner" /> : 'Start'}
               </button>
@@ -520,39 +471,20 @@ export default function AppDetail() {
                 {actionLoading === 'stop' ? <span className="spinner" /> : 'Stop'}
               </button>
             )}
-            <button
-              className="btn btn-secondary btn-sm"
-              onClick={() => {
-                if (app.status === 'running') setConfirmingAction('restart');
-                else handleAction('restart', () => restartApp(id!));
-              }}
-              disabled={!!actionLoading}
-            >
-              {actionLoading === 'restart' ? <span className="spinner" /> : 'Restart'}
-            </button>
+            {app.status === 'running' && (
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => setConfirmingAction('restart')}
+                disabled={!!actionLoading}
+              >
+                {actionLoading === 'restart' ? <span className="spinner" /> : 'Restart'}
+              </button>
+            )}
           </div>
         </div>
 
         {deployPanel && (
-          <div className="section fade-in">
-            <div className="section-header">
-              <h2 className="section-title">
-                {deployPanel.running ? 'Deploy in progress' : 'Last deploy'}
-              </h2>
-              <div className="flex-center gap-sm">
-                {deployPanel.running && <span className="spinner" />}
-                {!deployPanel.running && (
-                  <button className="btn btn-ghost btn-sm" onClick={() => setDeployPanel(null)}>Dismiss</button>
-                )}
-              </div>
-            </div>
-            <LogViewer
-              lines={deployPanel.lines}
-              filename={`${app.name}-deploy.log`}
-              emptyText="Waiting for deploy output..."
-              compact
-            />
-          </div>
+          <DeployPanel deploy={deployPanel} app={app} url={url} onDismiss={() => setDeployPanel(null)} />
         )}
 
         {app.status === 'running' && app.port_check === 'mismatch' && (
@@ -625,17 +557,13 @@ export default function AppDetail() {
                   <span className="metrics-bar-value">{formatMemory(app.memory_mb)}</span>
                   <span className="metrics-bar-label">Memory</span>
                 </div>
-                <div className="metrics-bar-item">
-                  <span className="metrics-bar-value">:{app.url_port}</span>
-                  <span className="metrics-bar-label">Serving on</span>
-                </div>
               </div>
-            ) : (
-              <div className="list-empty flex-center gap-md" style={{ flexWrap: 'wrap' }}>
+            ) : !deploying && deployPanel?.status !== 'failed' && (
+              <div className="list-empty flex-center gap-md" style={{ flexWrap: 'wrap', marginBottom: 24 }}>
                 <span>
                   {app.status === 'crashed'
-                    ? 'The app crashed repeatedly and gave up. The reason is at the end of the logs.'
-                    : 'The app is not running. Start it to see live metrics.'}
+                    ? 'The app kept crashing, so flightdeck stopped restarting it. The reason is at the end of the logs.'
+                    : 'The app is stopped.'}
                 </span>
                 {app.status === 'crashed' && (
                   <button className="btn btn-sm btn-secondary" onClick={() => setTab('logs')}>View logs</button>
@@ -643,26 +571,52 @@ export default function AppDetail() {
               </div>
             )}
 
-            {pullOutput && (
-              <div className="pull-output fade-in">{pullOutput}</div>
-            )}
+            <dl className="facts">
+              {url && app.status !== 'stopped' && (
+                <div>
+                  <dt>Address</dt>
+                  <dd>
+                    <a href={url.href} target="_blank" rel="noreferrer">{url.label}</a>
+                    {host && url.label !== `${host}:${app.url_port}` && (
+                      <span className="fact-note">also {host}:{app.url_port}</span>
+                    )}
+                  </dd>
+                </div>
+              )}
+              <div>
+                <dt>Source</dt>
+                <dd>{app.repo_url ? `${repoLabel(app.repo_url)} (${app.branch})` : app.work_dir || 'Uploaded files'}</dd>
+              </div>
+              {deployments[0] && (
+                <div>
+                  <dt>Last deploy</dt>
+                  <dd>
+                    {relativeTime(deployments[0].started_at)}, {deployments[0].status}
+                    {deployments[0].commit_msg && <span className="fact-note">{deployments[0].commit_msg}</span>}
+                  </dd>
+                </div>
+              )}
+              {domains.length === 0 && (
+                <div>
+                  <dt>Domain</dt>
+                  <dd><button className="btn-link" onClick={() => setTab('configuration')}>Add your own, with HTTPS</button></dd>
+                </div>
+              )}
+              {app.repo_url && !deployments.some(d => d.triggered_by === 'webhook') && (
+                <div>
+                  <dt>Auto deploy</dt>
+                  <dd><button className="btn-link" onClick={() => setTab('configuration')}>Deploy on every push</button></dd>
+                </div>
+              )}
+            </dl>
 
-            {deployments.length > 0 && (
-              <div className="section mt-md">
-                <h2 className="section-title">Latest deployment</h2>
-                <DeploymentRow
-                  d={deployments[0]}
-                  isLive={deployments[0].id === liveDeployId}
-                  expanded={expandedDep === deployments[0].id}
-                  expandedLines={expandedDepLines}
-                  appName={app.name}
-                  onToggleLog={toggleDeploymentLog}
-                  onRollback={setRollbackTarget}
-                  canRollback={false}
-                />
-                <button className="btn btn-text mt-sm" onClick={() => setTab('deployments')}>
-                  View all deployments
-                </button>
+            {logs.length > 0 && !deploying && (
+              <div className="section">
+                <div className="section-header">
+                  <h2 className="section-title">Recent logs</h2>
+                  <button className="btn btn-text" onClick={() => setTab('logs')}>All logs</button>
+                </div>
+                <pre className="log-output log-tail">{logs.slice(-8).join('\n')}</pre>
               </div>
             )}
           </>
@@ -696,9 +650,7 @@ export default function AppDetail() {
             </div>
           ) : (
             <p className="list-empty">
-              {app.repo_url
-                ? 'No deployments yet. Press Deploy, or push to the repo with the webhook configured.'
-                : 'No deployments yet. Deployments appear when the app is redeployed from git.'}
+              No deployments yet.
             </p>
           )
         )}
@@ -793,26 +745,12 @@ export default function AppDetail() {
               <h2 className="section-title">Environment Variables</h2>
               <form onSubmit={saveEnvs}>
                 {envs.length === 0 && (
-                  <p className="list-empty">No environment variables yet. They're injected into the process and written to a .env file on start.</p>
+                  <p className="list-empty">No variables yet. They are passed to the app when it builds and starts.</p>
                 )}
-                {envs.map((env, i) => {
-                  const visible = shownEnvValues.has(i);
-                  return (
-                    <div key={i} className="env-row">
-                      <input placeholder="KEY" aria-label="Variable name" value={env.key} onChange={e => updateEnv(i, 'key', e.target.value)} />
-                      <input placeholder="value" aria-label="Variable value" type={visible ? 'text' : 'password'} autoComplete="new-password" value={env.value} onChange={e => updateEnv(i, 'value', e.target.value)} />
-                      <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={() => toggleEnvVisibility(i)} aria-label={visible ? 'Hide value' : 'Show value'} title={visible ? 'Hide value' : 'Show value'}>
-                        {visible ? <EyeOffIcon /> : <EyeIcon />}
-                      </button>
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => removeEnvRow(i)} style={{ flexShrink: 0 }}>Remove</button>
-                    </div>
-                  );
-                })}
+                <EnvEditor envs={envs} onChange={next => { setEnvs(next); setEnvsEdited(true); }} />
                 {envError && <p className="error-msg">{envError}</p>}
-                <div className="flex gap-sm mt-sm">
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={addEnvRow}>Add variable</button>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={importEnvText}>Paste .env</button>
-                  <button type="submit" className="btn btn-primary btn-sm" disabled={!envsEdited}>Save changes</button>
+                <div className="flex gap-sm mt-md" hidden={!envsEdited}>
+                  <button type="submit" className="btn btn-primary btn-sm">Save changes</button>
                 </div>
               </form>
             </div>
@@ -821,9 +759,9 @@ export default function AppDetail() {
               <h2 className="section-title">Domains</h2>
               {domains.length === 0 && (
                 <p className="list-empty">
-                  {system?.server_ip
-                    ? <>No domains yet. Point an A record at <code>{system.server_ip}</code>, add the domain here, and SSL is automatic.</>
-                    : 'No domains yet. Point a DNS A record at this server, add the domain, and SSL is automatic.'}
+                  {host
+                    ? <>Point an A record at <code>{host}</code>, then add the domain here. HTTPS is automatic.</>
+                    : 'Point a DNS A record at this server, then add the domain here. HTTPS is automatic.'}
                 </p>
               )}
               {domains.map(d => (
@@ -832,19 +770,22 @@ export default function AppDetail() {
                   <button className="btn btn-ghost btn-sm" onClick={() => handleRemoveDomain(d.domain)}>Remove</button>
                 </div>
               ))}
+              {system && !system.caddy.running && (
+                <p className="error-msg">Caddy isn't running, so domains can't be served. <Link to="/">Set it up</Link> first.</p>
+              )}
               {domainError && <p className="error-msg">{domainError}</p>}
               <form onSubmit={handleAddDomain} className="flex gap-sm mt-sm">
                 <input placeholder="example.com" aria-label="Domain" value={newDomain} onChange={e => setNewDomain(e.target.value)} style={{ flex: 1 }} />
-                <button type="submit" className="btn btn-primary btn-sm">Add domain</button>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={!newDomain.trim() || !system?.caddy.running}>Add domain</button>
               </form>
             </div>
 
-            {app.webhook_secret && (
+            {app.webhook_secret && app.repo_url && (
               <div className="section">
                 <h2 className="section-title">Push to Deploy</h2>
                 <p className="form-hint" style={{ marginBottom: 8 }}>
-                  Add this URL as a webhook in your GitHub repo (Settings → Webhooks) or call it from CI.
-                  Each delivery pulls, rebuilds, and restarts the app.
+                  Add this URL as a webhook in your GitHub repo (Settings, Webhooks) with content type
+                  application/json. Every push to <code>{app.branch || 'main'}</code> then deploys.
                 </p>
                 <div className="webhook-row">
                   <code className="webhook-url">{window.location.origin}/hooks/{app.id}?secret={'•'.repeat(12)}</code>
@@ -855,9 +796,6 @@ export default function AppDetail() {
                     Regenerate
                   </button>
                 </div>
-                <p className="form-hint" style={{ marginTop: 8 }}>
-                  GitHub webhooks can instead use the secret field with URL <code>{window.location.origin}/hooks/{app.id}</code> (content type: application/json).
-                </p>
               </div>
             )}
 
@@ -881,7 +819,7 @@ export default function AppDetail() {
       <ConfirmDialog
         open={rollbackTarget !== null}
         title={`Roll back to ${rollbackTarget?.commit_sha.slice(0, 7)}?`}
-        message={`The working tree is reset to "${rollbackTarget?.commit_msg || rollbackTarget?.commit_sha.slice(0, 7)}" and the app restarts${app.health_path ? ' with zero downtime' : ''}. The next deploy or pull returns to the branch tip.`}
+        message={`The working tree is reset to "${rollbackTarget?.commit_msg || rollbackTarget?.commit_sha.slice(0, 7)}" and the app restarts${app.health_path ? ' with zero downtime' : ''}. The next deploy returns to the branch tip.`}
         confirmLabel="Roll back"
         onConfirm={handleRollback}
         onCancel={() => setRollbackTarget(null)}

@@ -48,6 +48,7 @@ type proc struct {
 	pid       int
 	done      chan struct{}
 	startedAt time.Time
+	logStart  int64
 	expected  bool // guarded by Manager.mu; true when the exit was requested
 }
 
@@ -208,6 +209,8 @@ func (m *Manager) launch(app *db.App, port int) (*proc, error) {
 		logFile.Close()
 		return nil, fmt.Errorf("empty start command")
 	}
+	// Where this process's own output begins, for reporting a failed start.
+	logStart, _ := logFile.Seek(0, io.SeekEnd)
 
 	// The start command runs through a shell (like the build command) so
 	// quoting, pipes, && and env expansion all work. Setpgid puts the shell
@@ -230,6 +233,7 @@ func (m *Manager) launch(app *db.App, port int) (*proc, error) {
 		pid:       cmd.Process.Pid,
 		done:      make(chan struct{}),
 		startedAt: time.Now(),
+		logStart:  logStart,
 	}
 
 	go func() {
@@ -318,6 +322,23 @@ func (m *Manager) DeployRestart(app *db.App, deployLog io.Writer) error {
 	return m.waitUp(app, deployLog)
 }
 
+// copyOutput adds what a process printed to the deploy log, so a failed
+// start explains itself there.
+func copyOutput(app *db.App, p *proc, deployLog io.Writer) {
+	if deployLog == nil {
+		return
+	}
+	f, err := os.Open(app.LogPath)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	if _, err := f.Seek(p.logStart, io.SeekStart); err != nil {
+		return
+	}
+	io.Copy(deployLog, io.LimitReader(f, 16<<10))
+}
+
 /*
 waitUp makes "deployed" mean something: it returns once the app accepts
 connections on its port, and fails if the process exits first. An app
@@ -331,12 +352,16 @@ func (m *Manager) waitUp(app *db.App, deployLog io.Writer) error {
 	if p == nil {
 		return errExited
 	}
+	exited := func() error {
+		copyOutput(app, p, deployLog)
+		return errExited
+	}
 	addr := fmt.Sprintf("localhost:%d", app.Port)
 	deadline := time.After(m.ListenTimeout)
 	for {
 		select {
 		case <-p.done:
-			return errExited
+			return exited()
 		case <-deadline:
 			logStage(deployLog, "Running, but nothing is listening on port %d. Web apps must use the PORT variable", app.Port)
 			return nil
@@ -347,7 +372,7 @@ func (m *Manager) waitUp(app *db.App, deployLog io.Writer) error {
 				// "address in use", so make sure ours is still alive.
 				select {
 				case <-p.done:
-					return errExited
+					return exited()
 				case <-time.After(300 * time.Millisecond):
 					return nil
 				}
@@ -356,7 +381,7 @@ func (m *Manager) waitUp(app *db.App, deployLog io.Writer) error {
 	}
 }
 
-var errExited = errors.New("the app exited right after starting; the reason is in its logs")
+var errExited = errors.New("the app exited right after starting; its output is in the log")
 
 // logStage writes a deploy progress line, tolerating a nil writer.
 func logStage(w io.Writer, format string, args ...interface{}) {
@@ -385,7 +410,8 @@ func (m *Manager) zeroDowntimeRestart(app *db.App, deployLog io.Writer) error {
 	logStage(deployLog, "Waiting for health check on %s", app.HealthPath)
 	if err := waitHealthy(newPort, app.HealthPath, p.done); err != nil {
 		signalGroup(p.cmd.Process.Pid, syscall.SIGKILL)
-		return fmt.Errorf("new process failed health check, old process still serving: %w", err)
+		copyOutput(app, p, deployLog)
+		return fmt.Errorf("new version failed its health check: %w", err)
 	}
 
 	// The new process is healthy: switch traffic, then retire the old one.

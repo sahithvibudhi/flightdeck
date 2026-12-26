@@ -3,6 +3,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { clearToken, getSettings, subscribeConnectivity } from '../api';
 import { getThemePref, applyTheme, nextThemePref, type ThemePref } from '../lib/theme';
 import { SunIcon, MoonIcon, MonitorIcon } from './Icons';
+import Brand from './Brand';
 import ConfirmDialog from './ConfirmDialog';
 
 /*
@@ -82,7 +83,7 @@ export default function Layout({ title, crumb, children }: LayoutProps) {
     <div className="layout">
       <nav className="nav">
         <div className="nav-left">
-          <Link to="/" className="nav-brand">flightdeck</Link>
+          <Link to="/" className="nav-brand"><Brand /></Link>
           <div className="nav-links">
             <Link to="/" className={active('/')}>Apps</Link>
             <Link to="/settings" className={active('/settings')}>Settings</Link>

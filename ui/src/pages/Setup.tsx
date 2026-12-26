@@ -1,13 +1,16 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getSetupStatus, completeSetup, setToken } from '../api';
+import { getSetupStatus, completeSetup, setToken, errMsg } from '../api';
+import Brand from '../components/Brand';
 
 export default function Setup() {
-  const [setupCode, setSetupCode] = useState('');
-  const [username, setUsername] = useState('');
+  // The installer's link carries the code after the "#", which browsers
+  // never send over the network.
+  const [linkCode] = useState(() => decodeURIComponent(window.location.hash.slice(1)));
+  const [setupCode, setSetupCode] = useState(linkCode);
+  const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [domain, setDomain] = useState('');
+  const [show, setShow] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
@@ -31,17 +34,13 @@ export default function Setup() {
       setError('Password must be at least 8 characters');
       return;
     }
-    if (password !== confirm) {
-      setError('Passwords do not match');
-      return;
-    }
     setLoading(true);
     try {
-      const res = await completeSetup(setupCode, username, password, domain);
+      const res = await completeSetup(setupCode, username, password);
       setToken(res.token);
       navigate('/');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Setup failed');
+      setError(errMsg(err));
     } finally {
       setLoading(false);
     }
@@ -50,80 +49,49 @@ export default function Setup() {
   return (
     <div className="login-wrapper">
       <div className="login-box">
-        <div className="login-brand">flightdeck</div>
-        <p className="setup-intro">
-          Welcome. Create your admin account to get started.
-        </p>
+        <div className="login-brand"><Brand /></div>
+        <h1 className="login-title">Create your login</h1>
+        <p className="setup-intro">Your server is ready. This is the only account it needs.</p>
         <form onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label htmlFor="setup-code">Setup code</label>
-            <input
-              id="setup-code"
-              type="text"
-              value={setupCode}
-              onChange={e => setSetupCode(e.target.value)}
-              placeholder="XXXX-XXXX"
-              autoComplete="off"
-              spellCheck={false}
-              autoFocus
-            />
-            <p className="form-hint">
-              Printed at the end of the install. Lost it? Run <code>sudo flightdeck setup-code</code> on the server.
-            </p>
-          </div>
+          {!linkCode && (
+            <div className="form-group">
+              <label htmlFor="setup-code">Setup code</label>
+              <input
+                id="setup-code"
+                value={setupCode}
+                onChange={e => setSetupCode(e.target.value)}
+                placeholder="XXXX-XXXX"
+                autoComplete="off"
+                spellCheck={false}
+                autoFocus
+              />
+              <p className="form-hint">
+                Printed at the end of the install. Lost it? Run <code>sudo flightdeck setup-code</code> on the server.
+              </p>
+            </div>
+          )}
           <div className="form-group">
             <label htmlFor="setup-username">Username</label>
-            <input
-              id="setup-username"
-              type="text"
-              value={username}
-              onChange={e => setUsername(e.target.value)}
-              placeholder="admin"
-            />
+            <input id="setup-username" value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" />
           </div>
           <div className="form-group">
             <label htmlFor="setup-password">Password</label>
-            <input
-              id="setup-password"
-              type="password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              placeholder="At least 8 characters"
-            />
-          </div>
-          <div className="form-group">
-            <label htmlFor="setup-confirm">Confirm password</label>
-            <input
-              id="setup-confirm"
-              type="password"
-              value={confirm}
-              onChange={e => setConfirm(e.target.value)}
-              placeholder="••••••••"
-            />
-          </div>
-          <div className="form-group">
-            <label htmlFor="setup-domain">
-              Panel domain <span className="label-optional">(optional)</span>
-            </label>
-            <input
-              id="setup-domain"
-              type="text"
-              value={domain}
-              onChange={e => setDomain(e.target.value)}
-              placeholder="panel.example.com"
-            />
-            <p className="form-hint">
-              Point a DNS record at this server first. You can set this later in Settings.
-            </p>
+            <div className="input-with-action">
+              <input
+                id="setup-password"
+                type={show ? 'text' : 'password'}
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                placeholder="At least 8 characters"
+                autoComplete="new-password"
+                autoFocus={!!linkCode}
+              />
+              <button type="button" className="btn-text" onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</button>
+            </div>
           </div>
           {error && <p className="error-msg">{error}</p>}
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={loading}
-            style={{ width: '100%', marginTop: 8 }}
-          >
-            {loading ? <span className="spinner" /> : 'Create account'}
+          <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
+            {loading ? <span className="spinner" /> : 'Continue'}
           </button>
         </form>
       </div>

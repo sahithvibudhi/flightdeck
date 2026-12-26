@@ -1,4 +1,5 @@
 import { useState, useEffect, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   getSettings, updatePanelDomain, changePassword,
   updateGitToken, getSystemInfo, installRuntime,
@@ -13,7 +14,17 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import Layout from '../components/Layout';
 import McpCard from '../components/McpCard';
 
+const TABS = [
+  { key: 'server', label: 'Server' },
+  { key: 'git', label: 'Git' },
+  { key: 'agents', label: 'Agents & tokens' },
+  { key: 'notifications', label: 'Notifications' },
+  { key: 'account', label: 'Account' },
+];
+
 export default function Settings() {
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.find(t => t.key === params.get('tab'))?.key || 'server';
   const [settings, setSettings] = useState<SettingsType | null>(null);
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -231,11 +242,25 @@ export default function Settings() {
   return (
     <Layout title="Settings">
       <div className="container fade-in">
-        <h1>Settings</h1>
+        <h1 className="step-title">Settings</h1>
+        <div className="tabs-wrap">
+          <div className="tabs" role="tablist" aria-label="Settings sections">
+            {TABS.map(t => (
+              <button
+                key={t.key}
+                role="tab"
+                aria-selected={tab === t.key}
+                className={`tab ${tab === t.key ? 'tab-active' : ''}`}
+                onClick={() => setParams({ tab: t.key }, { replace: true })}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <div className="settings-grid">
-          <span className="settings-group-title">System</span>
-
+          {tab === 'server' && <>
           {system && (
             <div className="card">
               <h2>Runtimes</h2>
@@ -248,7 +273,7 @@ export default function Settings() {
                   <span className="runtime-card-version">
                     {system.caddy.running
                       ? (system.caddy.version && system.caddy.version !== 'unknown' ? system.caddy.version : 'running')
-                      : 'Not running — domains and SSL disabled'}
+                      : 'Not running, so domains and HTTPS are off'}
                   </span>
                   {!system.caddy.running && (
                     <button
@@ -304,19 +329,40 @@ export default function Settings() {
           )}
 
           <div className="card">
-            <h2>Control Panel Domain</h2>
+            <h2>Dashboard domain</h2>
             <form onSubmit={handleDomain}>
               <div className="form-group">
                 <label htmlFor="panel-domain">Domain</label>
                 <input id="panel-domain" value={domain} onChange={e => setDomain(e.target.value)} placeholder="admin.example.com" />
-                <p className="form-hint">Leave blank for IP-only access on the panel port</p>
+                <p className="form-hint">Serves this dashboard over HTTPS. Point the domain's A record at this server first.</p>
               </div>
               <button type="submit" className="btn btn-primary btn-sm">Update domain</button>
             </form>
           </div>
 
-          <span className="settings-group-title">Integrations</span>
+          <div className="card">
+            <div className="about-row">
+              <div>
+                <div className="about-name">flightdeck {system?.version || ''}</div>
+                <p className="form-hint">
+                  {latestTag && system?.version && system.version !== 'dev' && latestTag !== system.version
+                    ? `${latestTag} is available. Run: sudo flightdeck upgrade`
+                    : 'Update with: sudo flightdeck upgrade. Running apps are not touched.'}
+                </p>
+              </div>
+              <a
+                className="btn btn-secondary btn-sm"
+                href="https://github.com/sahithvibudhi/flightdeck/releases"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Releases
+              </a>
+            </div>
+          </div>
+          </>}
 
+          {tab === 'git' && <>
           <div className="card">
             <h2>Git Authentication</h2>
             {settings?.has_git_token && !replacingToken ? (
@@ -351,44 +397,16 @@ export default function Settings() {
               </form>
             )}
           </div>
+          </>}
 
-          <div className="card">
-            <h2>Notifications</h2>
-            <p className="form-hint" style={{ marginBottom: 12 }}>
-              Sent on deploy success, deploy failure, and app crashes. Leave a field blank to disable that channel.
-            </p>
-            <form onSubmit={handleNotifications}>
-              <div className="form-group">
-                <label htmlFor="notify-discord">Discord webhook URL</label>
-                <input id="notify-discord" value={notifyDiscord} onChange={e => setNotifyDiscord(e.target.value)} placeholder="https://discord.com/api/webhooks/..." />
-              </div>
-              <div className="form-group">
-                <label htmlFor="notify-tg-token">Telegram bot token</label>
-                <input id="notify-tg-token" type="password" autoComplete="off" value={notifyTgToken} onChange={e => setNotifyTgToken(e.target.value)} placeholder="123456:ABC..." />
-              </div>
-              <div className="form-group">
-                <label htmlFor="notify-tg-chat">Telegram chat ID</label>
-                <input id="notify-tg-chat" value={notifyTgChat} onChange={e => setNotifyTgChat(e.target.value)} placeholder="-100123456789" />
-              </div>
-              <div className="form-group">
-                <label htmlFor="notify-webhook">Generic webhook URL</label>
-                <input id="notify-webhook" value={notifyWebhook} onChange={e => setNotifyWebhook(e.target.value)} placeholder="https://example.com/hook" />
-                <p className="form-hint">Receives JSON: title, message, timestamp</p>
-              </div>
-              <div className="flex gap-sm">
-                <button type="submit" className="btn btn-primary btn-sm">Save</button>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={handleTestNotifications} disabled={testingNotify}>
-                  {testingNotify ? <><span className="spinner" /> Sending...</> : 'Send test'}
-                </button>
-              </div>
-            </form>
-          </div>
+          {tab === 'agents' && <>
+          <McpCard onTokenCreated={async () => setApiTokens(await listApiTokens())} />
 
           <div className="card">
             <h2>API Tokens</h2>
             <p className="form-hint" style={{ marginBottom: 12 }}>
               Revocable tokens for scripts, CI, and agents. <code>read</code> allows GET requests;
-              <code> deploy</code> also allows start, stop, restart, pull, deploy, and rollback;
+              <code> deploy</code> also allows start, stop, restart, deploy, and rollback;
               <code> admin</code> allows everything except managing tokens.
             </p>
 
@@ -448,11 +466,43 @@ export default function Settings() {
               <button type="submit" className="btn btn-primary btn-sm" disabled={!tokenName.trim()}>Create token</button>
             </form>
           </div>
+          </>}
 
-          <McpCard onTokenCreated={async () => setApiTokens(await listApiTokens())} />
+          {tab === 'notifications' && <>
+          <div className="card">
+            <h2>Notifications</h2>
+            <p className="form-hint" style={{ marginBottom: 12 }}>
+              Sent on deploy success, deploy failure, and app crashes. Leave a field blank to disable that channel.
+            </p>
+            <form onSubmit={handleNotifications}>
+              <div className="form-group">
+                <label htmlFor="notify-discord">Discord webhook URL</label>
+                <input id="notify-discord" value={notifyDiscord} onChange={e => setNotifyDiscord(e.target.value)} placeholder="https://discord.com/api/webhooks/..." />
+              </div>
+              <div className="form-group">
+                <label htmlFor="notify-tg-token">Telegram bot token</label>
+                <input id="notify-tg-token" type="password" autoComplete="off" value={notifyTgToken} onChange={e => setNotifyTgToken(e.target.value)} placeholder="123456:ABC..." />
+              </div>
+              <div className="form-group">
+                <label htmlFor="notify-tg-chat">Telegram chat ID</label>
+                <input id="notify-tg-chat" value={notifyTgChat} onChange={e => setNotifyTgChat(e.target.value)} placeholder="-100123456789" />
+              </div>
+              <div className="form-group">
+                <label htmlFor="notify-webhook">Generic webhook URL</label>
+                <input id="notify-webhook" value={notifyWebhook} onChange={e => setNotifyWebhook(e.target.value)} placeholder="https://example.com/hook" />
+                <p className="form-hint">Receives JSON: title, message, timestamp</p>
+              </div>
+              <div className="flex gap-sm">
+                <button type="submit" className="btn btn-primary btn-sm">Save</button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={handleTestNotifications} disabled={testingNotify}>
+                  {testingNotify ? <><span className="spinner" /> Sending...</> : 'Send test'}
+                </button>
+              </div>
+            </form>
+          </div>
+          </>}
 
-          <span className="settings-group-title">Security</span>
-
+          {tab === 'account' && <>
           <div className="card">
             <h2>Change Password</h2>
             <form onSubmit={handlePassword}>
@@ -472,29 +522,7 @@ export default function Settings() {
               <button type="submit" className="btn btn-primary btn-sm" disabled={!currentPw || !newPw || !confirmPw}>Update password</button>
             </form>
           </div>
-
-          <span className="settings-group-title">About</span>
-
-          <div className="card">
-            <div className="about-row">
-              <div>
-                <div className="about-name">flightdeck {system?.version || ''}</div>
-                <p className="form-hint">
-                  {latestTag && system?.version && system.version !== 'dev' && latestTag !== system.version
-                    ? `${latestTag} is available.`
-                    : 'Single binary. Upgrading swaps the binary and restarts the service; running apps are not touched.'}
-                </p>
-              </div>
-              <a
-                className="btn btn-secondary btn-sm"
-                href="https://github.com/sahithvibudhi/flightdeck/releases"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Releases
-              </a>
-            </div>
-          </div>
+          </>}
         </div>
       </div>
 

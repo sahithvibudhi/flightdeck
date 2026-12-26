@@ -38,7 +38,7 @@ Usage:
 Environment:
   FLIGHTDECK_DATA_DIR         data directory (default /var/flightdeck)
 
-Agents and scripts use the API or MCP: see Settings > Connect an AI agent.
+Agents and scripts use the API or MCP: see Settings > Agents.
 `
 
 /*

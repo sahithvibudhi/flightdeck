@@ -84,8 +84,11 @@ func (h *AppsHandler) executeDeploy(app *db.App, depID, resetSHA string) {
 	// Everything the pipeline prints is watchable live and stored with
 	// the deployment afterwards.
 	logBuf := h.deployLogs.start(depID)
-	finishLog := func() {
+	// The outcome is stored before the stream closes: watchers read it
+	// the moment they see the end.
+	finish := func(status, detail string) {
 		db.SetDeploymentLog(h.database, depID, logBuf.text())
+		db.FinishDeployment(h.database, depID, status, detail)
 		h.deployLogs.finish(depID)
 	}
 
@@ -99,8 +102,7 @@ func (h *AppsHandler) executeDeploy(app *db.App, depID, resetSHA string) {
 
 	failed := func(msg string) {
 		fmt.Fprintf(logBuf, "=== Deploy failed: %s ===\n", msg)
-		finishLog()
-		db.FinishDeployment(h.database, depID, "failed", msg)
+		finish("failed", msg)
 		notify.Go(h.database, "Deploy failed: "+app.Name, strings.TrimSpace(commitLine+"\n"+msg))
 	}
 
@@ -129,14 +131,13 @@ func (h *AppsHandler) executeDeploy(app *db.App, depID, resetSHA string) {
 	}
 
 	if err := h.pm.DeployRestart(app, logBuf); err != nil {
-		failed(strings.TrimSpace(detail + "\n" + err.Error()))
+		failed(err.Error())
 		h.finishAndRunPending(app.ID)
 		return
 	}
 
 	fmt.Fprintln(logBuf, "=== Deploy complete ===")
-	finishLog()
-	db.FinishDeployment(h.database, depID, "success", detail)
+	finish("success", detail)
 	notify.Go(h.database, "Deploy succeeded: "+app.Name, strings.TrimSpace(commitLine))
 	h.finishAndRunPending(app.ID)
 }

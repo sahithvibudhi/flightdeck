@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"github.com/sahithvibudhi/flightdeck/internal/db"
 	"github.com/sahithvibudhi/flightdeck/internal/git"
 	"github.com/sahithvibudhi/flightdeck/internal/process"
+	"github.com/sahithvibudhi/flightdeck/internal/system"
 )
 
 var appNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
@@ -31,6 +33,7 @@ type AppsHandler struct {
 	// Deploys are serialized per app: concurrent triggers (rapid webhook
 	// pushes) coalesce into one pending re-run instead of racing pulls
 	// and builds in the same directory.
+	createMu      sync.Mutex
 	deployMu      sync.Mutex
 	deploying     map[string]bool
 	pendingDeploy map[string]string
@@ -197,18 +200,6 @@ func (h *AppsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var port int
-	if req.Port > 0 {
-		port = req.Port
-	} else {
-		var err error
-		port, err = db.NextPort(h.database)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to assign port"})
-			return
-		}
-	}
-
 	appDir := filepath.Join(h.dataDir, "apps", req.Name)
 	logPath := filepath.Join(appDir, "app.log")
 
@@ -246,7 +237,7 @@ func (h *AppsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		branch = sql.NullString{String: req.Branch, Valid: true}
 	}
 
-	app, err := db.InsertApp(h.database, req.Name, req.StartCmd, req.BuildCmd, req.WorkDir, port, logPath, repoURL, branch)
+	app, err := h.insertApp(req.Name, req.StartCmd, req.BuildCmd, req.WorkDir, req.Port, logPath, repoURL, branch)
 	if err != nil {
 		if repoURL.Valid {
 			os.RemoveAll(appDir) // cloned just above; leaving it would block a retry
@@ -270,6 +261,25 @@ func (h *AppsHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	syncRoutes(app)
 	writeJSON(w, http.StatusCreated, h.buildAppResponse(app))
+}
+
+// insertApp stores a new app. Port 0 picks a free one; the lock keeps two
+// simultaneous creates from picking the same.
+func (h *AppsHandler) insertApp(name, startCmd, buildCmd, workDir string, port int, logPath string, repoURL, branch sql.NullString) (*db.App, error) {
+	h.createMu.Lock()
+	defer h.createMu.Unlock()
+	if port <= 0 {
+		var err error
+		if port, err = db.NextPort(h.database); err != nil {
+			return nil, err
+		}
+		for system.PortInUse(port) {
+			if port++; port > 65535 {
+				return nil, errors.New("no free port")
+			}
+		}
+	}
+	return db.InsertApp(h.database, name, startCmd, buildCmd, workDir, port, logPath, repoURL, branch)
 }
 
 func checkWorkDir(dir string) error {

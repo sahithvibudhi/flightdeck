@@ -1,5 +1,6 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import Brand from '../components/Brand';
 import { login, setToken, getSetupStatus, errMsg, SESSION_EXPIRED_KEY } from '../api';
 
 export default function Login() {
@@ -45,7 +46,7 @@ export default function Login() {
   return (
     <div className="login-wrapper">
       <div className="login-box">
-        <div className="login-brand">flightdeck</div>
+        <div className="login-brand"><Brand /></div>
         {notice && <p className="success-msg" role="status">{notice}</p>}
         <form onSubmit={handleSubmit}>
           <div className="form-group">
@@ -72,9 +73,8 @@ export default function Login() {
           {error && <p className="error-msg">{error}</p>}
           <button
             type="submit"
-            className="btn btn-primary"
+            className="btn btn-primary btn-block"
             disabled={loading}
-            style={{ width: '100%', marginTop: 8 }}
           >
             {loading ? <span className="spinner" /> : 'Log in'}
           </button>

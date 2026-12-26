@@ -122,14 +122,8 @@ func (h *AppsHandler) CreateSample(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	port, err := db.NextPort(h.database)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to assign port"})
-		return
-	}
-
 	logPath := filepath.Join(appDir, "app.log")
-	app, err := db.InsertApp(h.database, sampleAppName, "flightdeck static .", "", "", port, logPath, sql.NullString{}, sql.NullString{})
+	app, err := h.insertApp(sampleAppName, "flightdeck static .", "", "", 0, logPath, sql.NullString{}, sql.NullString{})
 	if err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "app name already exists or port conflict"})
 		return
