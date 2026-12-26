@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>flightdeck: put your apps on your own server</title>
+<meta name="description" content="Paste a Git repository, get a running app on your own server. One small binary with a dashboard. No Docker. Free and open source.">
+<link rel="canonical" href="https://sahithvibudhi.github.io/flightdeck/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="flightdeck">
+<meta property="og:description" content="Paste a Git repository, get a running app on your own server. One small binary. No Docker.">
+<meta property="og:url" content="https://sahithvibudhi.github.io/flightdeck/">
+<meta property="og:image" content="https://sahithvibudhi.github.io/flightdeck/screenshots/home.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#2f2b57">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23183a63'/%3E%3Cpath d='M8 19a8 8 0 0 1 16 0z' fill='%23fff'/%3E%3Crect x='4' y='22' width='24' height='2.5' rx='1.25' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preload" href="site/rethink-sans.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: "Rethink Sans"; src: url(site/rethink-sans.woff2) format("woff2"); font-weight: 400 800; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url(site/geist-mono.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+:root { --deck: #0a0e13; --text: #f4f6f8; --soft: #a9b1bb; --line: #232a33; --gutter: clamp(20px, 5vw, 64px); }
+* { box-sizing: border-box; margin: 0; }
+html { color-scheme: dark; -webkit-text-size-adjust: 100%; }
+body { background: var(--deck); color: var(--text); font: 18px/1.55 "Rethink Sans", system-ui, sans-serif; }
+a { color: inherit; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid #fff; outline-offset: 3px; border-radius: 6px; }
+h1, h2 { font-weight: 600; letter-spacing: -.035em; line-height: 1.04; text-wrap: balance; }
+h1 { font-size: clamp(44px, 7.4vw, 96px); }
+h2 { font-size: clamp(34px, 4.8vw, 60px); }
+h3 { font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
+p { text-wrap: pretty; }
+code, pre { font-family: "Geist Mono", ui-monospace, monospace; font-variant-ligatures: none; }
+img, video { display: block; width: 100%; height: auto; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 0 var(--gutter); }
+.lead { max-width: 34em; margin-top: 20px; font-size: clamp(18px, 1.7vw, 21px); }
+
+/* A sky, a horizon, and the ground, like every page of the dashboard. */
+.sky { position: relative; background: #2f2b57 center bottom / cover; }
+.sky::after { content: ""; position: absolute; inset: auto 0 -1px; height: clamp(26px, 5vw, 64px); background: var(--deck);
+  clip-path: polygon(0 72%, 6% 68%, 11% 74%, 16% 60%, 19% 30%, 21% 14%, 23% 30%, 26% 58%, 32% 70%, 41% 66%, 50% 72%, 56% 62%, 60% 34%, 62% 22%, 64% 38%, 68% 64%, 77% 70%, 85% 64%, 90% 46%, 93% 52%, 97% 68%, 100% 62%, 100% 100%, 0 100%); }
+.dawn { background-image: linear-gradient(#1c1a3c99, #1c1a3c00 70%), url(site/sky-dawn.webp); }
+.storm { background-color: #4a1f1e; background-image: linear-gradient(#24100fb0, #24100f30), url(site/sky-storm.webp); }
+.night { background-color: #0c1a30; background-image: url(site/sky-night.webp); }
+/* The picture stands on the horizon: its top in the sky, its foot on the ground. */
+.rise { padding-bottom: clamp(120px, 26vw, 330px); }
+.shot { position: relative; z-index: 1; margin-top: calc(-1 * clamp(80px, 21vw, 270px)); }
+.frame { position: relative; overflow: hidden; border-radius: clamp(10px, 1.4vw, 18px); box-shadow: 0 0 0 1px #ffffff2e, 0 30px 80px #0009; }
+
+nav { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; }
+nav a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; font-weight: 500; }
+nav a:hover { text-decoration: underline; }
+nav div { display: flex; gap: 26px; }
+.brand { gap: 10px; font-size: 21px; font-weight: 700; letter-spacing: -.02em; }
+.hero { padding-top: clamp(40px, 7vw, 96px); }
+
+.cmd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 32px; padding: 10px 10px 14px 20px; border-radius: 14px; background: #0a0e13e0; }
+.cmd code { flex: 1; min-width: 0; padding: 10px 0; font-size: clamp(14px, 1.08vw, 16px); line-height: 1.5; overflow-wrap: anywhere; }
+button { min-height: 44px; padding: 0 20px; border: 0; border-radius: 10px; background: #fff; color: #0a0e13; font: 600 16px "Rethink Sans", system-ui, sans-serif; cursor: pointer; }
+button:hover { background: #dfe5ec; }
+.note { flex-basis: 100%; color: #c3cad3; font-size: 16px; }
+
+.play { position: absolute; inset: auto 0 6%; margin: auto; width: max-content; height: 56px; padding: 0 28px; border-radius: 14px; font-size: 18px; box-shadow: 0 8px 30px #0008; }
+.cap { margin-top: 18px; color: var(--soft); font-size: 16px; }
+
+section.ground { padding: clamp(72px, 10vw, 136px) 0; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 36px 56px; margin-top: clamp(36px, 5vw, 64px); }
+.facts p { margin-top: 6px; color: var(--soft); }
+.band { padding-top: clamp(80px, 11vw, 150px); }
+.ask { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 40px 72px; align-items: center; padding-bottom: clamp(110px, 14vw, 190px); }
+.ask pre { padding: 22px; border-radius: 14px; background: #0a0e13d9; font-size: 14.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask button { margin-top: 14px; }
+.fit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 32px 72px; }
+.fit dl > div { padding: 20px 0; border-top: 1px solid var(--line); }
+.fit dt { font-weight: 600; }
+.fit dd { margin: 4px 0 0; color: var(--soft); }
+.fit p { margin-top: 20px; color: var(--soft); max-width: 30em; }
+.fit p a { color: var(--text); }
+footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--soft); font-size: 16px; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 4px 28px; }
+footer a { display: inline-flex; align-items: center; min-height: 44px; }
+footer span { display: inline-flex; align-items: center; margin-right: auto; }
+@media (max-width: 820px) { .ask, .fit { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) {
+  .cmd { display: block; padding: 8px 16px 16px; } .cmd button { width: 100%; margin: 6px 0 12px; }
+  nav div { gap: 18px; } .play { height: 48px; padding: 0 20px; font-size: 16px; }
+}
+</style>
+</head>
+<body>
+<header class="sky dawn rise">
+  <div class="wrap">
+    <nav aria-label="Main">
+      <a class="brand" href="./">
+        <svg width="28" height="19" viewBox="0 0 26 18" fill="currentColor" aria-hidden="true"><path d="M5 12a8 8 0 0 1 16 0z"/><rect y="14.5" width="26" height="2.5" rx="1.25"/></svg>
+        flightdeck
+      </a>
+      <div>
+        <a href="https://github.com/sahithvibudhi/flightdeck#docs">Docs</a>
+        <a href="https://github.com/sahithvibudhi/flightdeck">GitHub</a>
+      </div>
+    </nav>
+    <div class="hero">
+      <h1>Put your apps on your own server</h1>
+      <p class="lead">Paste a Git repository. Flightdeck builds it, runs it, and gives it an address. It is one small binary with a dashboard, and it doesn't need Docker.</p>
+      <div class="cmd">
+        <code id="install">curl -sSL https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/scripts/install.sh | sudo bash</code>
+        <button type="button" data-copy="install">Copy</button>
+        <p class="note">Run it on a Linux server, then open the link it prints. Free and open source.</p>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="wrap shot">
+    <div class="frame">
+      <video id="demo" width="1440" height="810" poster="site/demo.jpg" preload="none" muted playsinline aria-describedby="demo-cap"><source src="site/demo.mp4" type="video/mp4"></video>
+      <button type="button" class="play" id="play">Watch it work, 1 min</button>
+    </div>
+    <p class="cap" id="demo-cap">Choose a password, paste a repository, see it live, then fix a crash. The apps are samples, and there is no sound.</p>
+  </div>
+
+  <section class="ground">
+    <div class="wrap">
+      <h2>Small enough to forget about</h2>
+      <div class="facts">
+        <div><h3>It leaves the memory to you</h3><p>Flightdeck idles at about 16 MB of RAM. Caddy, the web server it runs, adds 20 to 45 MB.</p></div>
+        <div><h3>Your apps don't depend on it</h3><p>They are ordinary Linux processes. Stop or upgrade flightdeck and they keep serving.</p></div>
+        <div><h3>It reads your repo</h3><p>Node, Next.js, Vite, Python, Go, Bun, Deno, and static sites. It fills in the commands and installs what is missing.</p></div>
+        <div><h3>An address right away</h3><p>Every app gets one before you touch DNS. Add your own domain and the certificate is handled.</p></div>
+        <div><h3>A bad build changes nothing</h3><p>The old version serves while the new one builds. Any version that worked can be put back in one click.</p></div>
+        <div><h3>Push to deploy</h3><p>Each app has a signed webhook. Set a health check and traffic moves only once the new version answers.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sky storm rise band">
+    <div class="wrap">
+      <h2>When an app goes down, it tells you why</h2>
+      <p class="lead">The sky turns red. You see the line from the log that explains it, the variable that is missing, and the last version that worked.</p>
+    </div>
+  </section>
+  <div class="wrap shot">
+    <div class="frame"><img src="screenshots/crash.jpg" width="1920" height="1200" loading="lazy" alt="The dashboard with a red sky. An app is down because a variable is missing, and there is a field to set it."></div>
+  </div>
+  <div style="height: clamp(72px, 10vw, 136px)"></div>
+
+  <section class="sky night band">
+    <div class="wrap ask">
+      <div>
+        <h2>Or ask your AI to do it</h2>
+        <p class="lead">Flightdeck speaks MCP, so Claude Code, Cursor, and others can deploy, read logs, and roll back. You choose whether an agent may only look, deploy, or change everything.</p>
+      </div>
+      <div>
+        <pre id="prompt">Install flightdeck on my server (ssh root@SERVER_IP) with
+curl -sSL https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/scripts/install.sh | bash
+Send me the setup link it prints and wait until I have chosen a password.
+Then run "flightdeck connect admin" on the server, run the command it prints here, and use it to put https://github.com/me/my-app online.</pre>
+        <button type="button" data-copy="prompt">Copy the prompt</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="ground">
+    <div class="wrap fit">
+      <div>
+        <h2>Is it for you?</h2>
+        <p>Yes, if you have a few apps, one server, and would rather not run a platform to run them.</p>
+        <p>If you need what is on this list today, <a href="https://coolify.io">Coolify</a>, <a href="https://dokploy.com">Dokploy</a>, and <a href="https://kamal-deploy.org">Kamal</a> are good. Here is <a href="https://github.com/sahithvibudhi/flightdeck#is-it-for-you">how they compare</a>.</p>
+      </div>
+      <dl>
+        <div><dt>No isolation between apps</dt><dd>They run as the same user, normally root. Only run code you trust.</dd></div>
+        <div><dt>No managed databases yet</dt><dd>Postgres with backups is next. For now, install your own or use a hosted one.</dd></div>
+        <div><dt>No Docker images</dt><dd>Your code runs directly on the server.</dd></div>
+        <div><dt>One server, one admin</dt><dd>There are no teams and no clusters.</dd></div>
+      </dl>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>MIT licensed</span>
+    <a href="https://github.com/sahithvibudhi/flightdeck">GitHub</a>
+    <a href="https://github.com/sahithvibudhi/flightdeck/releases">Releases</a>
+    <a href="https://github.com/sahithvibudhi/flightdeck/blob/main/SECURITY.md">Security</a>
+    <a href="https://sahithvibudhi.github.io/">Made by Sahith Vibudhi</a>
+  </div>
+</footer>
+<script>
+for (const b of document.querySelectorAll("[data-copy]")) b.onclick = async () => {
+  const el = document.getElementById(b.dataset.copy), label = b.textContent;
+  try { await navigator.clipboard.writeText(el.textContent); b.textContent = "Copied"; }
+  catch { getSelection().selectAllChildren(el); b.textContent = "Selected"; }
+  setTimeout(() => (b.textContent = label), 1600);
+};
+const demo = document.getElementById("demo"), play = document.getElementById("play");
+play.onclick = () => { play.remove(); demo.controls = true; demo.play(); demo.focus(); };
+</script>
+</body>
+</html>

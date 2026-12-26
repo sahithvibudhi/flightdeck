@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-flightdeck binary (idles at ~15 MB RAM)
+flightdeck binary (idles at ~16 MB RAM)
 ├── Go API server (:3000)
 │   ├── REST API (/api/*)
 │   ├── Webhooks (/hooks/*)
