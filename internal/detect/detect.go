@@ -174,6 +174,11 @@ func pinned(field, name string) string {
 var fastAPIVar = regexp.MustCompile(`(?m)^(\w+)\s*=\s*FastAPI\(`)
 var flaskVar = regexp.MustCompile(`(?m)^(\w+)\s*=\s*Flask\(`)
 
+// wants reports whether the Python project lists a package.
+func (s source) wants(pkg string) bool {
+	return strings.Contains(strings.ToLower(s.read("requirements.txt")+s.read("pyproject.toml")), pkg)
+}
+
 func (s source) python() Result {
 	r := Result{Runtime: "Python", Label: "Python"}
 	const bin = ".venv/bin/"
@@ -189,7 +194,7 @@ func (s source) python() Result {
 		r.Label = "Django"
 		r.Start = bin + "python manage.py runserver 0.0.0.0:$PORT"
 		if wsgi, _ := filepath.Glob(filepath.Join(string(s), "*", "wsgi.py")); len(wsgi) == 1 &&
-			strings.Contains(strings.ToLower(s.read("requirements.txt")+s.read("pyproject.toml")), "gunicorn") {
+			s.wants("gunicorn") {
 			r.Start = bin + "gunicorn --bind 0.0.0.0:$PORT " + filepath.Base(filepath.Dir(wsgi[0])) + ".wsgi"
 		}
 		return r
@@ -205,6 +210,9 @@ func (s source) python() Result {
 		} else if m := flaskVar.FindStringSubmatch(code); m != nil {
 			r.Label = "Flask"
 			r.Start = bin + "flask --app " + module + " run --host 0.0.0.0 --port $PORT"
+			if s.wants("gunicorn") {
+				r.Start = bin + "gunicorn --bind 0.0.0.0:$PORT " + module + ":" + m[1]
+			}
 		} else {
 			r.Start = bin + "python " + f
 		}

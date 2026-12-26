@@ -1209,7 +1209,7 @@ h2.section-title {
   max-width: 560px;
 }
 .app-detail-meta { display: flex; align-items: center; gap: 10px; }
-.app-detail-meta span { font-size: 12px; color: var(--text-tertiary); font-family: var(--font-mono); }
+.app-detail-meta span:not(.badge) { font-size: 12px; color: var(--text-tertiary); font-family: var(--font-mono); }
 .app-actions { display: flex; gap: 6px; align-items: center; }
 
 .settings-grid { display: flex; flex-direction: column; gap: 16px; }
@@ -1405,9 +1405,6 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
   .app-detail-header { flex-direction: column; gap: 16px; }
   .app-actions { flex-wrap: wrap; }
 
-  .metrics-bar { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .metrics-bar-item { min-width: 100px; flex: 0 0 auto; }
-
   .env-row { flex-wrap: wrap; }
   .env-row input:first-child { flex: 1 1 100%; }
   .env-row input:nth-child(2) { flex: 1 1 100%; }
@@ -1416,10 +1413,7 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
   .nav-crumb, .nav-new-app { display: none; }
   .nav-left { gap: 8px; }
   .nav-link { padding: 6px 8px; }
-  .first-app-form { flex-direction: column; }
   .source-tab { padding: 10px 6px; font-size: 12px; }
-  .facts > div { flex-direction: column; gap: 2px; }
-  .facts dt { flex: none; }
   .app-search { width: 120px; }
 
   .tabs-wrap::after { opacity: 1; }
@@ -1523,3 +1517,9 @@ label.btn { margin: 0; text-transform: none; letter-spacing: 0; }
 /* Buttons beside a field match its height. */
 form.flex .btn, .mcp-create .btn { height: 36px; }
 form.flex input, form.flex select { height: 36px; }
+
+@media (max-width: 640px) {
+  .first-app-form { flex-direction: column; }
+  .facts > div { flex-direction: column; gap: 2px; }
+  .facts dt { flex: none; }
+}

@@ -61,7 +61,9 @@ fi
 chmod +x "${TMP_DIR}/flightdeck"
 mv "${TMP_DIR}/flightdeck" /usr/local/bin/flightdeck
 
+# Only root may look inside: the data includes secrets and app env vars.
 mkdir -p /var/flightdeck/apps
+chmod 700 /var/flightdeck
 mkdir -p /var/flightdeck/caddy
 
 # Best-effort dependencies: git (for GitHub deploys) and Caddy (for
@@ -70,7 +72,7 @@ mkdir -p /var/flightdeck/caddy
 if ! command -v git >/dev/null 2>&1; then
   echo "Installing git..."
   if command -v apt-get >/dev/null 2>&1; then
-    apt-get update -qq && apt-get install -y -qq git || echo "  git install failed — install it later from Settings."
+    apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git >/dev/null 2>&1 || echo "  git install failed — install it later from Settings."
   elif command -v yum >/dev/null 2>&1; then
     yum install -y -q git || echo "  git install failed — install it later from Settings."
   elif command -v apk >/dev/null 2>&1; then
@@ -90,6 +92,9 @@ if ! command -v caddy >/dev/null 2>&1; then
     echo "  Caddy download failed — install it later from Settings."
   fi
 fi
+
+WAIT=20
+[ -f /var/flightdeck/flightdeck.db ] && WAIT=2
 
 cat > /etc/systemd/system/flightdeck.service <<EOF
 [Unit]
@@ -119,8 +124,9 @@ IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 
 # flightdeck writes a one-time setup code on first start; the browser
 # setup page asks for it so nobody else can claim a fresh server.
+# On a reinstall there is no code to wait for.
 CODE=""
-for _ in $(seq 1 20); do
+for _ in $(seq 1 "$WAIT"); do
   if [ -s /var/flightdeck/setup-code ]; then
     CODE=$(cat /var/flightdeck/setup-code)
     break

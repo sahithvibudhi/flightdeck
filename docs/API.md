@@ -18,6 +18,10 @@ POST   /api/auth/password           {current, new}
 
 ```
 GET    /api/apps                    List all apps
+POST   /api/detect                  Work out how to run some code: {repo_url, branch?}, {work_dir},
+                                    or a multipart zip `file` -> {runtime, label, build_command,
+                                    start_command, branch, runtime_ready}. A repo that can't be read
+                                    returns 422 with needs_auth: true
 POST   /api/apps                    Create {name, start_command, build_command?, port?, repo_url?, branch?, work_dir?, health_path?}
 GET    /api/apps/:id                Get app detail
 PUT    /api/apps/:id                Update config (port changes re-route domains and restart)
@@ -47,6 +51,10 @@ actually listens on its assigned port, and the UI warns when it doesn't.
 POST   /hooks/:id                   GitHub-compatible webhook (X-Hub-Signature-256
                                     HMAC, or ?secret= for curl/CI)
 ```
+
+Pushes deploy only when they are to the app's branch. Pings, other events, tags,
+and deleted branches are acknowledged and ignored. A call without a GitHub
+event header (curl, CI) always deploys.
 
 ## Environment variables, domains, settings
 

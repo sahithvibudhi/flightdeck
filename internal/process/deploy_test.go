@@ -105,3 +105,17 @@ func TestStart_LeavesUserEnvFileAlone(t *testing.T) {
 		t.Errorf(".env was changed to %q", b)
 	}
 }
+
+func TestDeploy_StatusStaysRunning(t *testing.T) {
+	m, database, app := setupDeploy(t, "exec sleep 60", "")
+	m.ListenTimeout = 10 * time.Millisecond
+	for i := range 20 {
+		if err := m.DeployRestart(app, nil); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond)
+		if got, _ := db.GetApp(database, app.ID); got.Status != "running" {
+			t.Fatalf("deploy %d: status %q while the app runs", i, got.Status)
+		}
+	}
+}

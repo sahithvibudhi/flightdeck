@@ -49,6 +49,9 @@ export default function Layout({ title, crumb, children }: LayoutProps) {
     return () => subscribeConnectivity(null);
   }, []);
 
+  // Each page starts at the top, not where the last one was scrolled to.
+  useEffect(() => { window.scrollTo(0, 0); }, [location.pathname]);
+
   useEffect(() => {
     document.title = title ? `${title} · flightdeck` : 'flightdeck';
     return () => { document.title = 'flightdeck'; };

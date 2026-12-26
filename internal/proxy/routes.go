@@ -59,12 +59,29 @@ func putRoute(id string, match map[string]interface{}, port int) error {
 		return nil
 	}
 
-	status, err = send(http.MethodPost, "/config/apps/http/servers/srv0/routes", body)
+	// PUT inserts at the front, keeping the not-found route last.
+	status, err = send(http.MethodPut, "/config/apps/http/servers/srv0/routes/0", body)
 	if err != nil {
 		return fmt.Errorf("add caddy route: %w", err)
 	}
 	if status >= 400 {
 		return fmt.Errorf("caddy returned %d adding route", status)
+	}
+	return nil
+}
+
+// AddNotFound answers names that no app serves. Caddy's own default is an
+// empty 200, which looks like a working blank site.
+func AddNotFound() error {
+	const id = "not-found"
+	RemoveRoute(id)
+	body := []byte(`{"@id":"` + id + `","handle":[{"handler":"static_response","status_code":404,"body":"No app here.\n"}]}`)
+	status, err := send(http.MethodPost, "/config/apps/http/servers/srv0/routes", body)
+	if err != nil {
+		return err
+	}
+	if status >= 400 {
+		return fmt.Errorf("caddy returned %d adding the not-found route", status)
 	}
 	return nil
 }

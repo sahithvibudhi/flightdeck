@@ -262,6 +262,12 @@ func (m *Manager) StopApp(appID string) error {
 
 	stopProc(p)
 
+	m.mu.Lock()
+	if m.procs[appID] == p {
+		delete(m.procs, appID)
+	}
+	m.mu.Unlock()
+
 	return db.UpdateAppStatus(m.database, appID, "stopped", sql.NullInt64{})
 }
 
@@ -578,13 +584,10 @@ func (m *Manager) watchProcess(appID string, p *proc) {
 	}
 	m.mu.Unlock()
 
-	if !current {
-		// Superseded by a zero-downtime deploy; the new process owns the app.
-		return
-	}
-
-	if expected {
-		db.UpdateAppStatus(m.database, appID, "stopped", sql.NullInt64{})
+	// Nothing to do when a deploy replaced this process, or StopApp ended
+	// it. StopApp records the status itself: writing it here too could
+	// land after a restart had already marked the app running.
+	if !current || expected {
 		return
 	}
 

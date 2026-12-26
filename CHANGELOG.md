@@ -1,5 +1,37 @@
 # Changelog
 
+## [Unreleased]
+
+**Upgrading from 0.1.0:** run the install script again once instead of `flightdeck upgrade`. It updates the systemd unit, and without that the apps-stay-up fix below does not apply. Your data is kept.
+
+### Added
+- Paste a repository, folder, or zip and flightdeck suggests the build and start commands (`POST /api/detect`). It also finds the default branch, asks for a GitHub token when a repository is private, and installs a missing runtime.
+- Every app gets a working `http://<name>.<ip>.sslip.io` address.
+- `flightdeck static [dir]` serves static sites, without exposing dotfiles.
+- The installer prints a setup link that contains the setup code.
+- The app page follows each deploy live and ends on the address, or the reason it failed.
+- Upload a new version of a zip app.
+- `flightdeck upgrade`, `setup-code`, `reset-password`, and `version`.
+
+### Changed
+- Setup asks for a password only. Settings is split into tabs.
+- Deploys build before stopping the old process. A deploy fails if the app exits right after starting.
+- Webhooks deploy only for pushes to the app's branch.
+- flightdeck no longer writes a `.env` file into the app's directory. Variables are passed to the process. Apps that read `.env` themselves should use the environment.
+
+### Fixed
+- Stopping, crashing, or upgrading flightdeck under systemd killed every app and Caddy.
+- A deploy from a server folder overwrote the folder's own `.env`.
+- Changing an app's branch or repository had no effect on the next deploy.
+- A failed build took the app down.
+- Caddy is restarted if it dies.
+- Creating apps at the same time could fail with a port conflict, and ports used by other programs were handed out.
+- An app could show as stopped right after a deploy while it was running.
+- The database, which holds secrets, was readable by every user on the server.
+- An address with no app behind it returned a blank 200; it is now a 404.
+- Installing Go gets the current release instead of 1.23.4.
+- The header overflowed on phones.
+
 ## [0.1.0] - 2026-07-14
 
 First versioned release.

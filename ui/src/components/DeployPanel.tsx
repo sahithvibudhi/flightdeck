@@ -72,8 +72,8 @@ export default function DeployPanel({ deploy, app, url, onDismiss }: DeployPanel
 
       {failed && (
         <p className="deploy-panel-detail">
-          {deploy.detail || 'The reason is in the log below.'}
-          {oldStillUp && ' The previous version is still running.'}
+          {oldStillUp && 'The previous version is still running. '}
+          Reason: {deploy.detail || 'see the log below'}.
         </p>
       )}
 

@@ -29,6 +29,8 @@ func TestDir(t *testing.T) {
 			Result{"Node.js", "Node.js", "", "node src/web.js"}},
 		{"fastapi", map[string]string{"requirements.txt": "fastapi\nuvicorn", "main.py": "api = FastAPI()"},
 			Result{"Python", "FastAPI", "python3 -m venv .venv && .venv/bin/pip install -r requirements.txt", ".venv/bin/python -m uvicorn main:api --host 0.0.0.0 --port $PORT"}},
+		{"flask with gunicorn", map[string]string{"requirements.txt": "Flask\ngunicorn", "app.py": "app = Flask(__name__)"},
+			Result{"Python", "Flask", "python3 -m venv .venv && .venv/bin/pip install -r requirements.txt", ".venv/bin/gunicorn --bind 0.0.0.0:$PORT app:app"}},
 		{"flask with procfile", map[string]string{"requirements.txt": "flask", "app.py": "app = Flask(__name__)", "Procfile": "web: gunicorn app:app\nworker: x"},
 			Result{"Python", "Flask", "python3 -m venv .venv && .venv/bin/pip install -r requirements.txt", ". .venv/bin/activate && gunicorn app:app"}},
 		{"go cmd", map[string]string{"go.mod": "module x", "cmd/web/main.go": ""},

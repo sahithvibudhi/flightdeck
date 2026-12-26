@@ -101,6 +101,9 @@ func main() {
 	}
 
 	registerRoutes := func() {
+		if err := proxy.AddNotFound(); err != nil {
+			log.Printf("warning: %v", err)
+		}
 		if cfg, err := db.GetConfig(database); err == nil && cfg.PanelDomain.Valid {
 			if err := proxy.AddRoute("flightdeck-panel", cfg.PanelDomain.String, 3000); err != nil {
 				log.Printf("warning: failed to register panel domain: %v", err)
