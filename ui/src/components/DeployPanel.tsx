@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import type { App } from '../api';
-import { CheckIcon, ExternalLinkIcon } from './Icons';
+import { ExternalLinkIcon } from './Icons';
 import LogViewer from './LogViewer';
+import Plane from './Plane';
 
 export interface DeployState {
   depId: string;
@@ -51,7 +52,7 @@ export default function DeployPanel({ deploy, app, url, onDismiss }: DeployPanel
     <section className={`deploy-panel deploy-panel-${deploy.status || 'unknown'} fade-in`} aria-live="polite">
       <div className="deploy-panel-head">
         <div className="deploy-panel-title">
-          {running && <span className="spinner" />}
+          {deploy.status === 'success' && <Plane className="takeoff" />}
           {title}
         </div>
         {!running && (
@@ -78,19 +79,16 @@ export default function DeployPanel({ deploy, app, url, onDismiss }: DeployPanel
       )}
 
       {(running || failed) && (
-        <>
-          <ol className="stages">
-            {stages.map(([label], i) => {
-              const state = i < current ? 'done' : i === current ? (failed ? 'failed' : 'active') : 'todo';
-              return (
-                <li key={label} className={`stage stage-${state}`}>
-                  <span className="stage-dot">{state === 'done' && <CheckIcon size={10} />}</span>
-                  {label}
-                </li>
-              );
-            })}
+        <div className="route" style={{ '--at': Math.max(current, 0) / (stages.length - 1) } as CSSProperties}>
+          <div className="route-line"><Plane className="route-plane" /></div>
+          <ol>
+            {stages.map(([label], i) => (
+              <li key={label} className={i < current ? 'route-done' : i === current ? 'route-here' : ''} aria-current={i === current ? 'step' : undefined}>
+                {label}
+              </li>
+            ))}
           </ol>
-        </>
+        </div>
       )}
 
       {(running || failed || showLog) && (

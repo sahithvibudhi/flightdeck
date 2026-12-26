@@ -11,9 +11,13 @@
 - The installer prints a setup link that contains the setup code.
 - The app page follows each deploy live and ends on the address, or the reason it failed.
 - Upload a new version of a zip app.
+- `flightdeck status`, `deploy`, `logs`, and `connect` on the command line.
+- Agents can put a repo online with one `create_app` call, and ask `check_health` what is wrong. `update_app` fixes a wrong command.
 - `flightdeck upgrade`, `setup-code`, `reset-password`, and `version`.
 
 ### Changed
+- The dashboard opens with whether everything is running and names what isn't, instead of four boxes of numbers.
+- MCP `create_app` now also deploys; `start_command` is optional.
 - Setup asks for a password only. Settings is split into tabs.
 - Deploys build before stopping the old process. A deploy fails if the app exits right after starting.
 - Webhooks deploy only for pushes to the app's branch.

@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  listApps, getSystemInfo, getServerMetrics, createSampleApp, installRuntime, errMsg,
-  type App, type SystemInfo, type ServerMetricsHistory,
+  listApps, getStatus, createSampleApp, installRuntime, errMsg,
+  type App, type Status, type ServerSnapshot,
 } from '../api';
 import { relativeTime, exactTime, parseTimestamp } from '../lib/time';
 import { repoLabel } from '../lib/repo';
@@ -16,41 +16,6 @@ function formatMemory(mb: number): string {
   return '—';
 }
 
-function formatCapacity(usedMb: number, totalMb: number): { numbers: string; unit: string } {
-  if (totalMb >= 1024) {
-    return { numbers: `${(usedMb / 1024).toFixed(1)} / ${(totalMb / 1024).toFixed(1)}`, unit: 'GB' };
-  }
-  return { numbers: `${usedMb.toFixed(0)} / ${totalMb.toFixed(0)}`, unit: 'MB' };
-}
-
-function percentUsed(used: number, total: number): string {
-  if (total <= 0) return '';
-  return `${(used / total * 100).toFixed(0)}% used`;
-}
-
-/*
-Without an explicit max the bars scale to the visible window with a
-little headroom, so slow-moving series (memory, disk) still show their
-shape instead of a flat floor against total capacity.
-*/
-function Sparkline({ data, max }: { data: number[]; max?: number }) {
-  const bars = data.slice(-30);
-  // Two or three wide blocks say nothing; wait for a real trend.
-  if (bars.length < 10) return null;
-  const ceil = max || Math.max(...bars, 0.001) * 1.2;
-  return (
-    <div className="sparkline">
-      {bars.map((v, i) => (
-        <div
-          key={i}
-          className={`sparkline-bar ${i === bars.length - 1 ? 'sparkline-bar-active' : ''}`}
-          style={{ height: `${Math.max((v / ceil) * 100, 2)}%` }}
-        />
-      ))}
-    </div>
-  );
-}
-
 type SortKey = 'name' | 'status' | 'deployed';
 
 const statusRank: Record<string, number> = {
@@ -59,8 +24,7 @@ const statusRank: Record<string, number> = {
 
 export default function Apps() {
   const [apps, setApps] = useState<App[]>([]);
-  const [system, setSystem] = useState<SystemInfo | null>(null);
-  const [metrics, setMetrics] = useState<ServerMetricsHistory | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('name');
@@ -72,8 +36,7 @@ export default function Apps() {
   const loadAll = useCallback(async () => {
     await Promise.all([
       listApps().then(setApps).catch(() => { /* transient */ }),
-      getSystemInfo().then(setSystem).catch(() => { /* transient */ }),
-      getServerMetrics().then(setMetrics).catch(() => { /* transient */ }),
+      getStatus().then(setStatus).catch(() => { /* transient */ }),
     ]);
     setLoaded(true);
   }, []);
@@ -142,13 +105,11 @@ export default function Apps() {
     });
   }, [apps, query, sort]);
 
-  const latest = metrics?.snapshots?.[metrics.snapshots.length - 1];
-
   return (
     <Layout>
       <div className="container">
 
-        {system && !system.caddy.running && (
+        {status && !status.caddy.running && (
           <div className="warning-banner fade-in">
             <span>Domains and HTTPS are off because Caddy, the web server, isn't running.</span>
             <button className="btn btn-secondary btn-sm" onClick={handleFixCaddy} disabled={fixingCaddy}>
@@ -157,72 +118,35 @@ export default function Apps() {
           </div>
         )}
 
-        {!loaded ? (
-          <div className="server-overview">
-            {[0, 1, 2, 3].map(i => <div key={i} className="skeleton skeleton-stat" />)}
-          </div>
-        ) : latest && metrics && apps.length > 0 && (
-          <div className="server-overview fade-in">
-            <div className="server-stat">
-              <span className="server-stat-label">CPU</span>
-              <span className="server-stat-value">{latest.cpu_percent.toFixed(0)}<span className="server-stat-unit">%</span></span>
-              <Sparkline data={metrics.snapshots.map(s => s.cpu_percent)} max={100} />
-            </div>
-            <div className="server-stat">
-              <span className="server-stat-label">Memory <span className="server-stat-unit-inline">{formatCapacity(latest.memory_used_mb, latest.memory_total_mb).unit}</span></span>
-              <span className="server-stat-value">{formatCapacity(latest.memory_used_mb, latest.memory_total_mb).numbers}</span>
-              <span className="server-stat-pct">{percentUsed(latest.memory_used_mb, latest.memory_total_mb)}</span>
-              <Sparkline data={metrics.snapshots.map(s => s.memory_used_mb)} />
-            </div>
-            <div className="server-stat">
-              <span className="server-stat-label">Disk <span className="server-stat-unit-inline">{formatCapacity(latest.disk_used_mb, latest.disk_total_mb).unit}</span></span>
-              <span className="server-stat-value">{formatCapacity(latest.disk_used_mb, latest.disk_total_mb).numbers}</span>
-              <span className="server-stat-pct">{percentUsed(latest.disk_used_mb, latest.disk_total_mb)}</span>
-              <Sparkline data={metrics.snapshots.map(s => s.disk_used_mb)} />
-            </div>
-            <div className="server-stat">
-              <span className="server-stat-label">Apps</span>
-              <span className="server-stat-value">{apps.filter(a => a.status === 'running').length}<span className="server-stat-unit">/{apps.length}</span></span>
-              {system && (
-                <Link to="/settings" className="runtime-summary" title="Manage runtimes in Settings">
-                  <span className={`runtime-pill runtime-pill-compact ${system.caddy.running ? 'runtime-pill-ok' : 'runtime-pill-down'}`}>
-                    <span className="runtime-dot" />
-                    Caddy {system.caddy.running ? '' : 'down'}
-                  </span>
-                  <span className="runtime-summary-count">
-                    {system.runtimes.filter(r => r.installed).length} runtimes ready
-                  </span>
-                </Link>
-              )}
-            </div>
-          </div>
+        {apps.length > 0 && (
+          <header className="overview fade-in">
+            <Headline apps={apps} status={status} />
+            {status?.server && <ServerUsage server={status.server} />}
+          </header>
         )}
 
-        {apps.length > 0 && <div className="page-header">
-          <span className="page-title">Apps</span>
-          {apps.length > 1 && (
-            <div className="flex-center gap-sm">
-              <input
-                type="search"
-                className="app-search"
-                placeholder="Search apps"
-                aria-label="Search apps"
-                value={query}
-                onChange={e => setQuery(e.target.value)}
-              />
-              <select
-                className="app-sort"
-                aria-label="Sort apps"
-                value={sort}
-                onChange={e => setSort(e.target.value as SortKey)}
-              >
-                <option value="name">Sort: name</option>
-                <option value="status">Sort: status</option>
-                <option value="deployed">Sort: last deploy</option>
-              </select>
-            </div>
-          )}
-        </div>}
+        {apps.length > 3 && (
+          <div className="app-filters">
+            <input
+              type="search"
+              className="app-search"
+              placeholder="Search apps"
+              aria-label="Search apps"
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+            />
+            <select
+              className="app-sort"
+              aria-label="Sort apps"
+              value={sort}
+              onChange={e => setSort(e.target.value as SortKey)}
+            >
+              <option value="name">Sort: name</option>
+              <option value="status">Sort: status</option>
+              <option value="deployed">Sort: last deploy</option>
+            </select>
+          </div>
+        )}
 
         {!loaded ? (
           <div className="app-grid">
@@ -243,23 +167,12 @@ export default function Apps() {
                     {app.repo_url ? repoLabel(app.repo_url) : 'No repository'}
                   </div>
 
-                  <div className="app-card-metrics">
-                    <div className="app-card-metric">
-                      <span className="app-card-metric-value">
-                        {app.status === 'running' ? `${app.cpu_percent}%` : '—'}
-                      </span>
-                      <span className="app-card-metric-label">CPU</span>
-                    </div>
-                    <div className="app-card-metric">
-                      <span className="app-card-metric-value">
-                        {app.status === 'running' ? formatMemory(app.memory_mb) : '—'}
-                      </span>
-                      <span className="app-card-metric-label">Memory</span>
-                    </div>
-                  </div>
+                  <CardUrl app={app} status={status} />
 
                   <div className="app-card-footer">
-                    <CardUrl app={app} system={system} />
+                    <span>
+                      {app.status === 'running' && `${formatMemory(app.memory_mb)} · ${app.cpu_percent}% CPU`}
+                    </span>
                     {app.last_deploy_at ? (
                       <span
                         className={`app-card-deployed ${app.last_deploy_status === 'failed' ? 'app-card-deployed-failed' : ''}`}
@@ -311,11 +224,68 @@ export default function Apps() {
   );
 }
 
-function CardUrl({ app, system }: { app: App; system: SystemInfo | null }) {
-  const url = app.status === 'running' || app.domains.length > 0 ? appUrl(app, system) : null;
-  if (!url) return <span />;
+/*
+The one thing people open a dashboard to find out, said in words. The
+server decides what counts as a problem, so this, the CLI, and agents
+always agree.
+*/
+function Headline({ apps, status }: { apps: App[]; status: Status | null }) {
+  // The missing web server has its own banner with a fix button.
+  const problems = (status?.problems || []).filter(p => p.app || status?.caddy.running);
+  const running = apps.filter(a => a.status === 'running').length;
+
+  if (problems.length > 0) {
+    return (
+      <div>
+        <h1 className="headline"><span className="beacon beacon-warn" />{problems.length === 1 ? 'One thing needs' : `${problems.length} things need`} a look</h1>
+        <ul className="problems">
+          {problems.map(p => {
+            const app = apps.find(a => a.name === p.app);
+            return (
+              <li key={(p.app || '') + p.message}>
+                {app && <Link to={`/apps/${app.id}`}>{app.name}</Link>} {p.message}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    );
+  }
   return (
-    <a className="app-card-domain app-card-domain-link" href={url.href} target="_blank" rel="noreferrer" title={url.label}>
+    <h1 className="headline">
+      <span className={`beacon ${running > 0 ? 'beacon-ok' : ''}`} />
+      {running === 0 ? 'Nothing is running'
+        : running < apps.length ? `${running} of ${apps.length} apps running`
+          : running === 1 ? 'Your app is running' : `All ${running} apps are running`}
+    </h1>
+  );
+}
+
+function ServerUsage({ server }: { server: ServerSnapshot }) {
+  const gb = (mb: number) => (mb / 1024).toFixed(mb < 10240 ? 1 : 0);
+  const rows: [string, string, number][] = [
+    ['CPU', `${server.cpu_percent.toFixed(0)}%`, server.cpu_percent],
+    ['Memory', `${gb(server.memory_used_mb)} of ${gb(server.memory_total_mb)} GB`, 100 * server.memory_used_mb / (server.memory_total_mb || 1)],
+    ['Disk', `${gb(server.disk_used_mb)} of ${gb(server.disk_total_mb)} GB`, 100 * server.disk_used_mb / (server.disk_total_mb || 1)],
+  ];
+  return (
+    <dl className="usage">
+      {rows.map(([label, text, pct]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{text}</dd>
+          <span className={`usage-bar ${pct >= 90 ? 'usage-bar-high' : ''}`}><span style={{ width: `${Math.min(pct, 100)}%` }} /></span>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function CardUrl({ app, status }: { app: App; status: Status | null }) {
+  const url = app.status === 'running' || app.domains.length > 0 ? appUrl(app, status) : null;
+  if (!url) return <span className="app-card-url">No address while stopped</span>;
+  return (
+    <a className="app-card-url app-card-domain-link" href={url.href} target="_blank" rel="noreferrer" title={url.label}>
       {url.label}
     </a>
   );

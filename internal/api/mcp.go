@@ -36,9 +36,9 @@ const mcpInstructions = `flightdeck runs apps as plain processes on this server,
 
 Apps must listen on the port in the PORT environment variable. Refer to apps by name or id.
 
-Typical setup: create_app (with a git repo_url), then deploy_app, then add_domain. Environment changes need restart_app to take effect.
+To put code online, call create_app with a repo_url. It works out how to build and run the code, installs what is missing, deploys, and returns the address. Then add_domain if the user has one.
 
-Debugging: if an app is running but unreachable, call get_app and check port_check. "mismatch" means the process listens on listening_ports instead of its assigned port, usually because it ignores PORT. For a failed deploy, read get_deployment_log. For a crash, read get_app_logs.`
+To check on things, start with check_health. It lists what is wrong, if anything. For a failed deploy, read get_deployment_log; for a crash, get_app_logs. Fix a wrong command with update_app, then deploy_app. Environment changes need restart_app.`
 
 // mcpDeployTimeout bounds how long deploy_app and rollback_deployment
 // wait for the deploy to finish before returning what they have.
@@ -93,9 +93,14 @@ func mcpAuth(database *sql.DB, next http.Handler) http.Handler {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or expired token"})
 			return
 		}
+		// Tools only see headers; the host is how the caller reaches this
+		// server, which app addresses are built from.
+		r.Header.Set(hostHeader, r.Host)
 		next.ServeHTTP(w, r)
 	})
 }
+
+const hostHeader = "X-Flightdeck-Host"
 
 // apiError is a REST failure surfaced to the agent as a tool error.
 type apiError struct {
@@ -105,7 +110,7 @@ type apiError struct {
 
 func (e *apiError) Error() string {
 	if e.status == http.StatusForbidden {
-		return "This token's scope does not allow that action. Create a deploy or admin token in Settings, under Connect an AI agent."
+		return "This token's scope does not allow that action. Create a deploy or admin token in Settings, under Agents & tokens."
 	}
 	return e.msg
 }
@@ -134,6 +139,7 @@ func (t *mcpTools) call(ctx context.Context, req *mcp.CallToolRequest, method, p
 	r.Header.Set("Content-Type", "application/json")
 	if req != nil && req.Extra != nil && req.Extra.Header != nil {
 		r.Header.Set("Authorization", req.Extra.Header.Get("Authorization"))
+		r.Host = req.Extra.Header.Get(hostHeader)
 	}
 	r.RemoteAddr = "127.0.0.1:0"
 
@@ -253,15 +259,12 @@ type rollbackArgs struct {
 	Background   bool   `json:"background,omitempty" jsonschema:"return right away instead of waiting for the rollback to finish"`
 }
 
-type createAppArgs struct {
-	Name         string `json:"name" jsonschema:"lowercase letters, digits and hyphens"`
-	StartCommand string `json:"start_command" jsonschema:"command that starts the app, run with sh -c in the app directory; the app must listen on $PORT"`
-	RepoURL      string `json:"repo_url,omitempty" jsonschema:"git URL to clone, e.g. https://github.com/you/app"`
-	Branch       string `json:"branch,omitempty" jsonschema:"git branch, default: the repository default"`
-	BuildCommand string `json:"build_command,omitempty" jsonschema:"runs on every deploy, e.g. npm ci && npm run build"`
-	Port         int    `json:"port,omitempty" jsonschema:"port to assign, picked automatically when omitted"`
-	HealthPath   string `json:"health_path,omitempty" jsonschema:"HTTP path that returns 2xx when healthy; enables zero-downtime deploys"`
-	WorkDir      string `json:"work_dir,omitempty" jsonschema:"run from an existing absolute directory on the server instead of a repo"`
+type updateAppArgs struct {
+	App          string  `json:"app" jsonschema:"app name or id"`
+	StartCommand string  `json:"start_command,omitempty"`
+	BuildCommand *string `json:"build_command,omitempty" jsonschema:"empty string removes it"`
+	Branch       string  `json:"branch,omitempty"`
+	HealthPath   *string `json:"health_path,omitempty" jsonschema:"empty string removes it"`
 }
 
 type domainArgs struct {
@@ -279,6 +282,15 @@ type noArgs struct{}
 
 func (t *mcpTools) register(s *mcp.Server) {
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
+
+	mcp.AddTool(s, &mcp.Tool{Name: "check_health", Description: "Is everything OK? Lists problems (crashes, failed deploys, wrong ports, full disk) and every app with its address and usage. Start here when monitoring.", Annotations: readOnly},
+		func(ctx context.Context, req *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, any, error) {
+			out, err := t.call(ctx, req, http.MethodGet, "/api/status", nil)
+			if err != nil {
+				return errResult(err)
+			}
+			return textResult(out)
+		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "list_apps", Description: "List every app with status, port, domains, CPU and memory, last deploy, and port_check.", Annotations: readOnly},
 		func(ctx context.Context, req *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, any, error) {
@@ -434,12 +446,25 @@ func (t *mcpTools) register(s *mcp.Server) {
 			})
 	}
 
-	mcp.AddTool(s, &mcp.Tool{Name: "create_app", Description: "Create an app. With repo_url the repo is cloned now; call deploy_app next to build and start it. Needs an admin token."},
-		func(ctx context.Context, req *mcp.CallToolRequest, in createAppArgs) (*mcp.CallToolResult, any, error) {
-			out, err := t.call(ctx, req, http.MethodPost, "/api/apps", map[string]any{
-				"name": in.Name, "start_command": in.StartCommand, "repo_url": in.RepoURL, "branch": in.Branch,
-				"build_command": in.BuildCommand, "port": in.Port, "health_path": in.HealthPath, "work_dir": in.WorkDir,
-			})
+	mcp.AddTool(s, &mcp.Tool{Name: "create_app", Description: "Put a git repo (or a folder on the server) online: detects how to run it, installs a missing runtime, builds, deploys, and returns the address. Waits for the result. Needs an admin token."},
+		func(ctx context.Context, req *mcp.CallToolRequest, in NewApp) (*mcp.CallToolResult, any, error) {
+			id, started, err := CreateAndDeploy(func(method, path string, body any) ([]byte, error) {
+				return t.call(ctx, req, method, path, body)
+			}, in, func(string) {})
+			if err != nil {
+				return errResult(err)
+			}
+			return t.finishDeploy(ctx, req, id, started, false)
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "update_app", Description: "Change how an app runs. Omitted fields keep their value. Call deploy_app afterwards to apply. Needs an admin token."},
+		func(ctx context.Context, req *mcp.CallToolRequest, in updateAppArgs) (*mcp.CallToolResult, any, error) {
+			id, err := t.resolveApp(ctx, req, in.App)
+			if err != nil {
+				return errResult(err)
+			}
+			in.App = ""
+			out, err := t.call(ctx, req, http.MethodPut, "/api/apps/"+id, in)
 			if err != nil {
 				return errResult(err)
 			}
@@ -617,6 +642,11 @@ func (t *mcpTools) finishDeploy(ctx context.Context, req *mcp.CallToolRequest, a
 			}
 		}
 	}
+	if result["status"] == "success" {
+		if url := t.appURL(req, appID); url != "" {
+			result["url"] = url
+		}
+	}
 	if len(lines) > 40 {
 		lines = lines[len(lines)-40:]
 	}
@@ -627,4 +657,23 @@ func (t *mcpTools) finishDeploy(ctx context.Context, req *mcp.CallToolRequest, a
 		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}}, nil, nil
 	}
 	return textResult(result)
+}
+
+func (t *mcpTools) appURL(req *mcp.CallToolRequest, appID string) string {
+	var app struct {
+		Name string `json:"name"`
+	}
+	var st Status
+	if out, err := t.call(context.Background(), req, http.MethodGet, "/api/apps/"+appID, nil); err != nil || json.Unmarshal(out, &app) != nil {
+		return ""
+	}
+	if out, err := t.call(context.Background(), req, http.MethodGet, "/api/status", nil); err != nil || json.Unmarshal(out, &st) != nil {
+		return ""
+	}
+	for _, a := range st.Apps {
+		if a.Name == app.Name {
+			return a.URL
+		}
+	}
+	return ""
 }

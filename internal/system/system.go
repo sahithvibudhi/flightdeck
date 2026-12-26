@@ -88,17 +88,17 @@ func Detect() Info {
 	}
 
 	info.Caddy = checkCaddy()
-	info.ServerIP = serverIP()
+	info.ServerIP = ServerIP()
 
 	return info
 }
 
 /*
-serverIP returns the machine's primary outbound IP so the UI can show
+ServerIP returns the machine's primary outbound IP so the UI can show
 real app URLs and DNS instructions. The UDP "connection" never sends a
 packet — it just resolves which local address routing would pick.
 */
-func serverIP() string {
+func ServerIP() string {
 	conn, err := net.Dial("udp", "8.8.8.8:80")
 	if err == nil {
 		defer conn.Close()
@@ -119,14 +119,20 @@ func serverIP() string {
 	return ""
 }
 
-func checkCaddy() CaddyStatus {
+func CaddyRunning() bool {
 	client := http.Client{Timeout: 1 * time.Second}
 	resp, err := client.Get("http://localhost:2019/config/")
 	if err != nil {
-		return CaddyStatus{Running: false}
+		return false
 	}
 	resp.Body.Close()
+	return true
+}
 
+func checkCaddy() CaddyStatus {
+	if !CaddyRunning() {
+		return CaddyStatus{}
+	}
 	status := CaddyStatus{Running: true}
 	out, err := exec.Command("caddy", "version").Output()
 	if err == nil {

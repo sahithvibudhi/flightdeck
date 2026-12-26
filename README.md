@@ -47,7 +47,7 @@ If you want 280+ one-click services, teams, and multi-server orchestration, use 
 
 ## What it does
 
-- **Works with your coding agent**: flightdeck is an MCP server, so Claude Code or Cursor can deploy, read logs, roll back, and debug for you. Connect it from Settings in one copy-paste ([docs](docs/MCP.md))
+- **Works with your coding agent**: flightdeck is an MCP server, so Claude Code or Cursor can put a repo online, check on the server, read logs, roll back, and debug for you. Connect it from Settings in one copy-paste ([docs](docs/MCP.md))
 - **Paste a repo and go**: flightdeck detects Node, Next.js, Vite, Python (Django, FastAPI, Flask), Go, Bun, Deno, and static sites, and fills in the build and start commands. Zip uploads and folders already on the server work too
 - **An address right away**: every app is served at `http://<app>.<server-ip>.sslip.io` before you touch DNS ([sslip.io](https://sslip.io) is a free public DNS service that turns the name into your IP)
 - **Push-to-deploy**: every app gets an HMAC-signed webhook URL; a push to the app's branch pulls, rebuilds, restarts
@@ -63,7 +63,7 @@ If you want 280+ one-click services, teams, and multi-server orchestration, use 
 - **Environment variables** per app, managed from the UI
 - **Build commands** like `npm install && npm run build` before start
 - **Process control**: start, stop, restart from the dashboard; stop reaches the whole process group
-- **Server monitoring**: CPU, memory, disk with sparkline trends, plus per-app CPU and memory
+- **Server monitoring**: one line that says whether everything is running and names what isn't, plus CPU, memory, and disk
 - **Runtime management**: detect and install Node, Python, Go, Bun, Deno, Caddy, and git from Settings
 - **Survives itself**: flightdeck restarts and upgrades never touch your running apps
 
@@ -89,6 +89,20 @@ There's a light theme too: follow the OS or pick one from the navbar:
 
 ![dashboard in light mode](docs/screenshots/dashboard-light.png)
 
+## Let your AI do it
+
+Paste this into Claude Code or any agent that can use a terminal:
+
+```text
+Install flightdeck on my server (ssh root@SERVER_IP) with
+curl -sSL https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/scripts/install.sh | bash
+Send me the setup link it prints and wait until I have chosen a password.
+Then run "flightdeck connect admin" on the server, run the command it prints
+here, and use it to put https://github.com/me/my-app online.
+```
+
+After that, plain requests work: "is everything OK on my server?", "deploy the api", "why is the blog down?". See [MCP](docs/MCP.md) for what an agent can do and how to limit it.
+
 ## Install
 
 ```bash
@@ -111,9 +125,14 @@ Your data in `/var/flightdeck` is kept unless you pass `--purge`, and running ap
 
 ## Command line
 
-The binary doubles as a small admin CLI on the server:
+Everything common works from the server's shell too, which also suits agents that only have SSH:
 
 ```bash
+sudo flightdeck status           # what is running and what is wrong; exits 1 on problems (--json for scripts)
+sudo flightdeck deploy https://github.com/you/your-app
+sudo flightdeck deploy your-app  # pull, build, restart
+sudo flightdeck logs your-app
+sudo flightdeck connect          # print the command that connects a coding agent
 sudo flightdeck upgrade          # install the latest release, verify its checksum, restart; apps keep running
 flightdeck upgrade --check       # just report whether a newer release exists
 sudo flightdeck setup-code       # print the one-time code for browser setup
@@ -121,7 +140,7 @@ sudo flightdeck reset-password   # locked out? set a new admin password
 flightdeck version
 ```
 
-Everything else (apps, deploys, logs, domains) is in the dashboard, the [API](docs/API.md), and [MCP](docs/MCP.md) for coding agents.
+Domains, variables, and rollbacks are in the dashboard, the [API](docs/API.md), and [MCP](docs/MCP.md) for coding agents.
 
 ## Deploying an app
 

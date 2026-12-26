@@ -64,6 +64,7 @@ GET/POST/DELETE /api/apps/:id/domains[/:name]
 GET    /api/settings                Settings
 PUT    /api/settings/domain         Panel domain
 PUT    /api/settings/git-token      GitHub token
+GET    /api/status                  {healthy, problems, apps, server}: is everything OK?
 GET    /api/system                  Runtime detection, Caddy status, server IP
 GET    /api/system/metrics          Server metrics history
 POST   /api/system/install          Install a runtime (node, python, go, bun, deno, docker, caddy, git)

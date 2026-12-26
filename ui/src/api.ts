@@ -367,8 +367,12 @@ export interface ServerSnapshot {
   timestamp: string;
 }
 
-export interface ServerMetricsHistory {
-  snapshots: ServerSnapshot[];
+export interface Status {
+  healthy: boolean;
+  problems: { app?: string; message: string }[];
+  server?: ServerSnapshot;
+  server_ip: string;
+  caddy: { running: boolean };
 }
 
-export const getServerMetrics = () => request<ServerMetricsHistory>('/system/metrics');
+export const getStatus = () => request<Status>('/status');

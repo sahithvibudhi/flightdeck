@@ -23,9 +23,18 @@ import (
 	"golang.org/x/term"
 )
 
+var errNotSetUp = errors.New("setup isn't complete yet; finish it in the browser with: sudo flightdeck setup-code")
+
 const usage = `flightdeck: deploy and run apps on this server
 
-Usage:
+Apps:
+  flightdeck status [--json]             what is running, and what is wrong (exit 1 if anything is)
+  flightdeck deploy <repo-url> [name]    put a repository online
+  flightdeck deploy <app>                pull, build, and restart an app
+  flightdeck logs <app>                  the end of an app's log
+  flightdeck connect [read|deploy|admin] let a coding agent manage this server (default deploy)
+
+Server:
   flightdeck                  start the server (what the systemd service runs)
   flightdeck version          print the version
   flightdeck upgrade          install the latest release and restart the service
@@ -37,8 +46,6 @@ Usage:
 
 Environment:
   FLIGHTDECK_DATA_DIR         data directory (default /var/flightdeck)
-
-Agents and scripts use the API or MCP: see Settings > Agents.
 `
 
 /*
@@ -59,6 +66,14 @@ func runCLI(args []string, dataDir string) bool {
 		fmt.Print(usage)
 	case "upgrade":
 		err = cmdUpgrade(args[1:])
+	case "status":
+		err = cmdStatus(dataDir, args[1:])
+	case "deploy":
+		err = cmdDeploy(dataDir, args[1:])
+	case "logs":
+		err = cmdLogs(dataDir, args[1:])
+	case "connect":
+		err = cmdConnect(dataDir, args[1:])
 	case "static":
 		err = cmdStatic(args[1:])
 	case "setup-code":
@@ -202,7 +217,7 @@ func cmdResetPassword(dataDir string) error {
 
 	cfg, err := db.GetConfig(database)
 	if err != nil {
-		return fmt.Errorf("setup isn't complete yet; finish it in the browser with: sudo flightdeck setup-code")
+		return errNotSetUp
 	}
 
 	pw, err := readPassword("New password for " + cfg.AdminUsername + ": ")
