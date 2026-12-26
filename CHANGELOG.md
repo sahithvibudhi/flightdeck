@@ -1,17 +1,19 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.0] - 2026-12-26
 
 **Upgrading from 0.2.0 or older:** run the install script again once instead of `flightdeck upgrade`. It updates the systemd unit, and without that the apps-stay-up fix below does not apply. Your data is kept.
 
 ### Added
 - Paste a repository, folder, or zip and flightdeck suggests the build and start commands (`POST /api/detect`). It also finds the default branch, asks for a GitHub token when a repository is private, and installs a missing runtime.
+- A warning when a running app isn't listening on its port.
 - Every app gets a working `http://<name>.<ip>.sslip.io` address.
 - `flightdeck static [dir]` serves static sites, without exposing dotfiles.
 - The installer prints a setup link that contains the setup code.
 - The app page follows each deploy live and ends on the address, or the reason it failed.
 - Upload a new version of a zip app.
 - `flightdeck status`, `deploy`, `logs`, and `connect` on the command line.
+- flightdeck is an MCP server at `/mcp`, so Claude Code, Cursor, and other agents can run it. API tokens limit what they may do.
 - Agents can put a repo online with one `create_app` call, and ask `check_health` what is wrong. `update_app` fixes a wrong command.
 - When an app crashes, the dashboard, `check_health`, and `flightdeck status` say what its log says, which variable is missing, and which version last worked.
 - An hour of CPU and memory history for each app.
