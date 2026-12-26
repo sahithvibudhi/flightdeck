@@ -5,6 +5,7 @@
 Base URL: https://sahithvibudhi.github.io/flightdeck/
 
 - Install, as root on a Linux server with systemd (amd64 or arm64): `curl -sSL https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/scripts/install.sh | bash`. A person then opens the link it prints and chooses a password.
+- How it works: install it, paste a repository, check the build and start commands it fills in, then deploy. The app gets a working address when the build ends.
 - Connect a coding agent: run `flightdeck connect` on the server and use the command it prints. Add `read` or `admin` for another scope.
 - It detects Node, Next.js, Vite, Python, Go, Bun, Deno, and static sites. Web apps must listen on the `PORT` environment variable.
 - It fits a few apps on one server. Apps share one user, normally root, so there is no isolation between them. It has no managed databases, no Docker images, no teams, and no multi-server support.
