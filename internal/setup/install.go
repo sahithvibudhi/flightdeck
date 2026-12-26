@@ -35,11 +35,11 @@ func InstallRuntime(name string) (string, error) {
 		})
 	case "bun":
 		return runInstall([]installOption{
-			{"sh", []string{"sh", "-c", "curl -fsSL https://bun.sh/install | bash"}},
+			{"sh", []string{"sh", "-c", "curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash"}},
 		})
 	case "deno":
 		return runInstall([]installOption{
-			{"sh", []string{"sh", "-c", "curl -fsSL https://deno.land/install.sh | sh"}},
+			{"sh", []string{"sh", "-c", "curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh -s -- -y"}},
 		})
 	case "caddy":
 		return installCaddy()

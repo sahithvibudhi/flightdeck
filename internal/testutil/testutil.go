@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"database/sql"
+	"path/filepath"
 	"testing"
 
 	"github.com/sahithvibudhi/flightdeck/internal/db"
@@ -10,7 +11,9 @@ import (
 
 func NewTestDB(t *testing.T) *sql.DB {
 	t.Helper()
-	database, err := db.Open(":memory:")
+	// A file, not ":memory:": every pooled connection to that would get
+	// its own empty database, which made background work flaky.
+	database, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatalf("failed to open test database: %v", err)
 	}

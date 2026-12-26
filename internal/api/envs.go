@@ -13,7 +13,7 @@ import (
 )
 
 // Keys must be valid shell identifiers: anything else (spaces, '=',
-// leading digits) would corrupt the .env file written at app start.
+// leading digits) could not be passed to the process.
 var envKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func validateEnv(e envEntry) error {

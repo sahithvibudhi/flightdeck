@@ -197,10 +197,6 @@ func (h *AppsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Branch == "" {
-		req.Branch = "main"
-	}
-
 	var port int
 	if req.Port > 0 {
 		port = req.Port
@@ -217,13 +213,8 @@ func (h *AppsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	logPath := filepath.Join(appDir, "app.log")
 
 	if req.WorkDir != "" {
-		if !filepath.IsAbs(req.WorkDir) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "work_dir must be an absolute path"})
-			return
-		}
-		info, err := os.Stat(req.WorkDir)
-		if err != nil || !info.IsDir() {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "work_dir does not exist or is not a directory"})
+		if err := checkWorkDir(req.WorkDir); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		// Apps running from an existing server path keep their logs under
@@ -237,17 +228,29 @@ func (h *AppsHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	var repoURL, branch sql.NullString
 	if req.RepoURL != "" {
-		repoURL = sql.NullString{String: req.RepoURL, Valid: true}
-		branch = sql.NullString{String: req.Branch, Valid: true}
-
-		if err := git.Clone(req.RepoURL, appDir, req.Branch, h.gitToken()); err != nil {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+		if taken, _ := db.AppNameTaken(h.database, req.Name); taken {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "an app with this name already exists"})
 			return
 		}
+		if err := git.Clone(req.RepoURL, appDir, req.Branch, h.gitToken()); err != nil {
+			writeCloneError(w, err)
+			return
+		}
+		if req.Branch == "" {
+			// Remember the repository's default branch.
+			if req.Branch, _ = git.CurrentBranch(appDir); req.Branch == "" {
+				req.Branch = "main"
+			}
+		}
+		repoURL = sql.NullString{String: req.RepoURL, Valid: true}
+		branch = sql.NullString{String: req.Branch, Valid: true}
 	}
 
 	app, err := db.InsertApp(h.database, req.Name, req.StartCmd, req.BuildCmd, req.WorkDir, port, logPath, repoURL, branch)
 	if err != nil {
+		if repoURL.Valid {
+			os.RemoveAll(appDir) // cloned just above; leaving it would block a retry
+		}
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "app name already exists or port conflict"})
 		return
 	}
@@ -265,7 +268,18 @@ func (h *AppsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	syncRoutes(app)
 	writeJSON(w, http.StatusCreated, h.buildAppResponse(app))
+}
+
+func checkWorkDir(dir string) error {
+	if !filepath.IsAbs(dir) {
+		return fmt.Errorf("work_dir must be an absolute path")
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return fmt.Errorf("work_dir does not exist or is not a directory")
+	}
+	return nil
 }
 
 func (h *AppsHandler) gitToken() string {
@@ -335,6 +349,7 @@ func (h *AppsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	for _, d := range domains {
 		_ = removeRoute(d.ID)
 	}
+	removeAppRoute(id)
 
 	if err := db.DeleteApp(h.database, id); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to delete app"})
@@ -402,7 +417,7 @@ func (h *AppsHandler) Pull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	output, err := git.Pull(h.appDir(app), h.gitToken())
+	output, err := git.Update(h.appDir(app), app.RepoURL.String, app.Branch.String, h.gitToken())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -547,6 +562,10 @@ func (h *AppsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if renamed || app.Port != existing.Port {
+		syncRoutes(app)
+	}
+
 	configChanged := app.Port != existing.Port || app.StartCmd != existing.StartCmd || app.WorkDir != existing.WorkDir
 	if configChanged && h.pm.IsRunning(id) {
 		if err := h.pm.RestartApp(app); err != nil {
@@ -566,43 +585,44 @@ func (h *AppsHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := r.ParseMultipartForm(64 << 20); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid multipart form"})
+	if status, err := receiveZip(r, h.appDir(app)); err != nil {
+		writeJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
 
+	writeJSON(w, http.StatusOK, map[string]string{"message": "uploaded and extracted"})
+}
+
+// receiveZip extracts the zip in a multipart "file" field into dir. On
+// failure it also returns the HTTP status that fits.
+func receiveZip(r *http.Request, dir string) (int, error) {
+	if err := r.ParseMultipartForm(64 << 20); err != nil {
+		return http.StatusBadRequest, fmt.Errorf("invalid multipart form")
+	}
+	defer r.MultipartForm.RemoveAll()
 	file, _, err := r.FormFile("file")
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "file field is required"})
-		return
+		return http.StatusBadRequest, fmt.Errorf("file field is required")
 	}
 	defer file.Close()
 
 	tmpFile, err := os.CreateTemp("", "flightdeck-upload-*.zip")
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create temp file"})
-		return
+		return http.StatusInternalServerError, fmt.Errorf("failed to create temp file")
 	}
 	defer os.Remove(tmpFile.Name())
 	defer tmpFile.Close()
-
 	if _, err := io.Copy(tmpFile, file); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save upload"})
-		return
+		return http.StatusInternalServerError, fmt.Errorf("failed to save upload")
 	}
 
-	appDir := h.appDir(app)
-	if err := os.MkdirAll(appDir, 0755); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create app directory"})
-		return
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return http.StatusInternalServerError, fmt.Errorf("failed to create app directory")
 	}
-
-	if err := extractZip(tmpFile.Name(), appDir); err != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "failed to extract zip: " + err.Error()})
-		return
+	if err := extractZip(tmpFile.Name(), dir); err != nil {
+		return http.StatusUnprocessableEntity, fmt.Errorf("failed to extract zip: %w", err)
 	}
-
-	writeJSON(w, http.StatusOK, map[string]string{"message": "uploaded and extracted"})
+	return http.StatusOK, nil
 }
 
 func extractZip(src, dest string) error {
@@ -660,3 +680,8 @@ var addRoute = func(id, domain string, port int) error { return nil }
 func SetRouteAdder(fn func(string, string, int) error) {
 	addRoute = fn
 }
+
+// syncRoutes and removeAppRoute maintain each app's built-in address.
+// Best effort: when Caddy is down, routes are registered once it is back.
+var syncRoutes = func(app *db.App) {}
+var removeAppRoute = func(appID string) {}

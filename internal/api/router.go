@@ -4,6 +4,7 @@ import (
 	"database/sql"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/sahithvibudhi/flightdeck/internal/db"
 	"github.com/sahithvibudhi/flightdeck/internal/process"
 	"github.com/sahithvibudhi/flightdeck/internal/proxy"
 )
@@ -13,6 +14,8 @@ func NewRouter(database *sql.DB, pm *process.Manager, dataDir string) *chi.Mux {
 
 	SetRouteRemover(proxy.RemoveRoute)
 	SetRouteAdder(proxy.AddRoute)
+	syncRoutes = func(app *db.App) { proxy.AddAppRoute(app.ID, app.Name, app.EffectivePort()) }
+	removeAppRoute = func(appID string) { proxy.RemoveAppRoute(appID) }
 
 	authHandler := NewAuthHandler(database)
 	appsHandler := NewAppsHandler(database, pm, dataDir)
@@ -43,6 +46,7 @@ func NewRouter(database *sql.DB, pm *process.Manager, dataDir string) *chi.Mux {
 			r.Get("/apps", appsHandler.List)
 			r.Post("/apps", appsHandler.Create)
 			r.Post("/apps/sample", appsHandler.CreateSample)
+			r.Post("/detect", appsHandler.Detect)
 			r.Get("/apps/{id}", appsHandler.Get)
 			r.Put("/apps/{id}", appsHandler.Update)
 			r.Delete("/apps/{id}", appsHandler.Delete)

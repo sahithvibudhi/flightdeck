@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	dbpkg "github.com/sahithvibudhi/flightdeck/internal/db"
 	"github.com/sahithvibudhi/flightdeck/internal/process"
@@ -20,6 +21,7 @@ func setupAppsHandler(t *testing.T) (*AppsHandler, *sql.DB) {
 	seedTestConfig(t, db, "hash", "secret")
 	dir := t.TempDir()
 	pm := process.NewManager(db, dir)
+	pm.ListenTimeout = 200 * time.Millisecond
 	SetRouteRemover(func(id string) error { return nil })
 	return NewAppsHandler(db, pm, dir), db
 }

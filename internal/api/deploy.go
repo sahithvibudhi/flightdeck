@@ -4,9 +4,11 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -112,8 +114,8 @@ func (h *AppsHandler) executeDeploy(app *db.App, depID, resetSHA string) {
 		}
 		recordCommit()
 	case app.RepoURL.Valid:
-		fmt.Fprintf(logBuf, "=== Pulling %s ===\n", app.RepoURL.String)
-		out, err := git.Pull(h.appDir(app), h.gitToken())
+		fmt.Fprintf(logBuf, "=== Pulling %s (%s) ===\n", app.RepoURL.String, app.Branch.String)
+		out, err := git.Update(h.appDir(app), app.RepoURL.String, app.Branch.String, h.gitToken())
 		if err != nil {
 			failed(err.Error())
 			h.finishAndRunPending(app.ID)
@@ -217,7 +219,7 @@ func (h *AppsHandler) ListDeployments(w http.ResponseWriter, r *http.Request) {
 Rollback re-deploys a previous successful deployment by resetting the
 working tree to its recorded commit, then running the normal restart
 pipeline (zero-downtime when the app has a health check). A later pull
-or push-to-deploy fast-forwards back to the branch tip.
+or push-to-deploy returns back to the branch tip.
 */
 func (h *AppsHandler) Rollback(w http.ResponseWriter, r *http.Request) {
 	app, err := db.GetApp(h.database, chi.URLParam(r, "id"))
@@ -297,6 +299,11 @@ func (h *AppsHandler) Webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if reason := skipWebhook(r, body, app); reason != "" {
+		writeJSON(w, http.StatusOK, map[string]string{"message": reason})
+		return
+	}
+
 	depID, queued, err := h.runDeploy(app, "webhook")
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to record deployment"})
@@ -321,4 +328,35 @@ func webhookAuthorized(r *http.Request, secret string, body []byte) bool {
 		return hmac.Equal([]byte(q), []byte(secret))
 	}
 	return false
+}
+
+/*
+skipWebhook returns why a delivery should not deploy, or "" when it
+should. Git hosts send more than pushes to the app's branch: a ping when
+the webhook is created, other events, other branches, tags. A call with
+no event or ref (curl, CI) always deploys.
+*/
+func skipWebhook(r *http.Request, body []byte, app *db.App) string {
+	if event := r.Header.Get("X-GitHub-Event"); event != "" && event != "push" {
+		return "ignored: " + event + " event"
+	}
+
+	// GitHub's default content type wraps the JSON in a form field.
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+		if form, err := url.ParseQuery(string(body)); err == nil {
+			body = []byte(form.Get("payload"))
+		}
+	}
+	var push struct {
+		Ref     string `json:"ref"`
+		Deleted bool   `json:"deleted"`
+	}
+	json.Unmarshal(body, &push)
+	if push.Deleted {
+		return "ignored: branch deleted"
+	}
+	if push.Ref != "" && app.Branch.Valid && push.Ref != "refs/heads/"+app.Branch.String {
+		return "ignored: push to " + push.Ref + ", this app deploys " + app.Branch.String
+	}
+	return ""
 }

@@ -129,7 +129,7 @@ func (h *AppsHandler) CreateSample(w http.ResponseWriter, r *http.Request) {
 	}
 
 	logPath := filepath.Join(appDir, "app.log")
-	app, err := db.InsertApp(h.database, sampleAppName, "python3 -m http.server $PORT", "", "", port, logPath, sql.NullString{}, sql.NullString{})
+	app, err := db.InsertApp(h.database, sampleAppName, "flightdeck static .", "", "", port, logPath, sql.NullString{}, sql.NullString{})
 	if err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "app name already exists or port conflict"})
 		return
@@ -146,16 +146,15 @@ func (h *AppsHandler) CreateSample(w http.ResponseWriter, r *http.Request) {
 		app.HealthPath = "/"
 	}
 
-	// Best-effort start: the sample is still usable from the dashboard
-	// even if python3 is missing, so surface the error as a warning.
-	var warning string
-	if err := h.pm.StartApp(app); err != nil {
-		warning = "app created but failed to start: " + err.Error()
+	syncRoutes(app)
+	depID, _, err := h.runDeploy(app, "manual")
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to start the sample"})
+		return
 	}
 
-	resp := struct {
+	writeJSON(w, http.StatusCreated, struct {
 		appResponse
-		Warning string `json:"warning,omitempty"`
-	}{h.buildAppResponse(app), warning}
-	writeJSON(w, http.StatusCreated, resp)
+		DeploymentID string `json:"deployment_id"`
+	}{h.buildAppResponse(app), depID})
 }

@@ -124,6 +124,12 @@ func GetApp(db *sql.DB, id string) (*App, error) {
 	return &a, nil
 }
 
+func AppNameTaken(db *sql.DB, name string) (bool, error) {
+	var n int
+	err := db.QueryRow(`SELECT COUNT(*) FROM apps WHERE name = ?`, name).Scan(&n)
+	return n > 0, err
+}
+
 func NextPort(db *sql.DB) (int, error) {
 	var port sql.NullInt64
 	err := db.QueryRow(`SELECT port FROM apps ORDER BY port DESC LIMIT 1`).Scan(&port)

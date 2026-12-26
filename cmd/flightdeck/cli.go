@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"github.com/sahithvibudhi/flightdeck/internal/auth"
 	"github.com/sahithvibudhi/flightdeck/internal/db"
 	"github.com/sahithvibudhi/flightdeck/internal/setup"
+	"github.com/sahithvibudhi/flightdeck/internal/static"
 	"github.com/sahithvibudhi/flightdeck/internal/upgrade"
 	"golang.org/x/term"
 )
@@ -30,6 +32,7 @@ Usage:
   flightdeck upgrade --check  only report whether a newer release exists
   flightdeck setup-code       print the one-time code for browser setup
   flightdeck reset-password   set a new admin password
+  flightdeck static [dir]     serve a directory on $PORT (used for static sites)
   flightdeck help             show this help
 
 Environment:
@@ -56,6 +59,8 @@ func runCLI(args []string, dataDir string) bool {
 		fmt.Print(usage)
 	case "upgrade":
 		err = cmdUpgrade(args[1:])
+	case "static":
+		err = cmdStatic(args[1:])
 	case "setup-code":
 		err = cmdSetupCode(dataDir)
 	case "reset-password":
@@ -69,6 +74,21 @@ func runCLI(args []string, dataDir string) bool {
 		os.Exit(1)
 	}
 	return true
+}
+
+func cmdStatic(args []string) error {
+	dir, port := ".", os.Getenv("PORT")
+	if len(args) > 0 {
+		dir = args[0]
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
+	if port == "" {
+		port = "8080"
+	}
+	fmt.Printf("serving %s on port %s\n", dir, port)
+	return http.ListenAndServe(":"+port, static.Handler(dir))
 }
 
 func cmdUpgrade(args []string) error {

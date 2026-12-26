@@ -257,8 +257,8 @@ type createAppArgs struct {
 	Name         string `json:"name" jsonschema:"lowercase letters, digits and hyphens"`
 	StartCommand string `json:"start_command" jsonschema:"command that starts the app, run with sh -c in the app directory; the app must listen on $PORT"`
 	RepoURL      string `json:"repo_url,omitempty" jsonschema:"git URL to clone, e.g. https://github.com/you/app"`
-	Branch       string `json:"branch,omitempty" jsonschema:"git branch, default main"`
-	BuildCommand string `json:"build_command,omitempty" jsonschema:"runs before every start, e.g. npm ci && npm run build"`
+	Branch       string `json:"branch,omitempty" jsonschema:"git branch, default: the repository default"`
+	BuildCommand string `json:"build_command,omitempty" jsonschema:"runs on every deploy, e.g. npm ci && npm run build"`
 	Port         int    `json:"port,omitempty" jsonschema:"port to assign, picked automatically when omitted"`
 	HealthPath   string `json:"health_path,omitempty" jsonschema:"HTTP path that returns 2xx when healthy; enables zero-downtime deploys"`
 	WorkDir      string `json:"work_dir,omitempty" jsonschema:"run from an existing absolute directory on the server instead of a repo"`

@@ -2,8 +2,10 @@ package process
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -56,6 +58,10 @@ type Manager struct {
 	database *sql.DB
 	dataDir  string
 
+	// ListenTimeout is how long a deploy waits for an app without a
+	// health check to accept connections.
+	ListenTimeout time.Duration
+
 	// switchRoutes re-points an app's domain routes at a new port.
 	// Injected from main so this package stays decoupled from the proxy.
 	switchRoutes func(appID string, port int) error
@@ -67,6 +73,8 @@ func NewManager(database *sql.DB, dataDir string) *Manager {
 		restarts: make(map[string]int),
 		database: database,
 		dataDir:  dataDir,
+
+		ListenTimeout: 20 * time.Second,
 	}
 }
 
@@ -87,10 +95,16 @@ func (m *Manager) AppDir(app *db.App) string {
 }
 
 func (m *Manager) StartApp(app *db.App) error {
-	return m.startApp(app, true, nil)
+	if m.IsRunning(app.ID) {
+		return fmt.Errorf("app %s is already running", app.Name)
+	}
+	if err := m.build(app, app.Port, nil); err != nil {
+		return err
+	}
+	return m.startApp(app)
 }
 
-func (m *Manager) startApp(app *db.App, runBuild bool, deployLog io.Writer) error {
+func (m *Manager) startApp(app *db.App) error {
 	m.mu.Lock()
 	if _, running := m.procs[app.ID]; running {
 		m.mu.Unlock()
@@ -98,7 +112,7 @@ func (m *Manager) startApp(app *db.App, runBuild bool, deployLog io.Writer) erro
 	}
 	m.mu.Unlock()
 
-	p, err := m.launch(app, app.Port, runBuild, deployLog)
+	p, err := m.launch(app, app.Port)
 	if err != nil {
 		return err
 	}
@@ -131,48 +145,63 @@ func (m *Manager) startApp(app *db.App, runBuild bool, deployLog io.Writer) erro
 	return nil
 }
 
-/*
-launch builds (optionally) and starts the app process on the given port.
-It does not register the process in the procs map — callers decide how
-the process participates in the app lifecycle. A single goroutine owns
-cmd.Wait and closes done when the process exits.
-*/
-func (m *Manager) launch(app *db.App, port int, runBuild bool, deployLog io.Writer) (*proc, error) {
-	appDir := m.AppDir(app)
-	if err := os.MkdirAll(appDir, 0755); err != nil {
+// openLog prepares the app's directory and opens its log for appending.
+func (m *Manager) openLog(app *db.App) (*os.File, error) {
+	if err := os.MkdirAll(m.AppDir(app), 0755); err != nil {
 		return nil, fmt.Errorf("create app dir: %w", err)
 	}
-
-	if err := m.writeEnvFile(app.ID, appDir); err != nil {
-		return nil, fmt.Errorf("write env file: %w", err)
-	}
-
 	capLog(app.LogPath)
-
-	logFile, err := os.OpenFile(app.LogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	f, err := os.OpenFile(app.LogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
 		return nil, fmt.Errorf("open log file: %w", err)
 	}
+	return f, nil
+}
 
-	if runBuild && app.BuildCmd != "" {
-		// Build output lands in the app log as before, and also in the
-		// deploy log when a deploy is being watched live.
-		buildOut := io.Writer(logFile)
-		if deployLog != nil {
-			buildOut = io.MultiWriter(logFile, deployLog)
-		}
-		fmt.Fprintf(buildOut, "=== Running build: %s ===\n", app.BuildCmd)
-		buildCmd := exec.Command("sh", "-c", app.BuildCmd)
-		buildCmd.Dir = appDir
-		buildCmd.Stdout = buildOut
-		buildCmd.Stderr = buildOut
-		buildCmd.Env = m.buildEnv(app.ID, port)
-		if err := buildCmd.Run(); err != nil {
-			fmt.Fprintf(buildOut, "=== Build failed: %v ===\n", err)
-			logFile.Close()
-			return nil, fmt.Errorf("build command failed: %w", err)
-		}
-		fmt.Fprintf(buildOut, "=== Build complete ===\n")
+/*
+build runs the app's build command, if it has one. It never touches the
+running process: callers build first and only then swap, so a slow or
+failing build costs no downtime. Output lands in the app log, and in the
+deploy log when a deploy is being watched live.
+*/
+func (m *Manager) build(app *db.App, port int, deployLog io.Writer) error {
+	if app.BuildCmd == "" {
+		return nil
+	}
+	logFile, err := m.openLog(app)
+	if err != nil {
+		return err
+	}
+	defer logFile.Close()
+
+	out := io.Writer(logFile)
+	if deployLog != nil {
+		out = io.MultiWriter(logFile, deployLog)
+	}
+	fmt.Fprintf(out, "=== Running build: %s ===\n", app.BuildCmd)
+	cmd := exec.Command("sh", "-c", app.BuildCmd)
+	cmd.Dir = m.AppDir(app)
+	cmd.Stdout = out
+	cmd.Stderr = out
+	cmd.Env = m.buildEnv(app.ID, port)
+	if err := cmd.Run(); err != nil {
+		fmt.Fprintf(out, "=== Build failed: %v ===\n", err)
+		return fmt.Errorf("build command failed: %w", err)
+	}
+	fmt.Fprintf(out, "=== Build complete ===\n")
+	return nil
+}
+
+/*
+launch starts the app process on the given port. It does not register the
+process in the procs map; callers decide how the process participates in
+the app lifecycle. A single goroutine owns cmd.Wait and closes done when
+the process exits.
+*/
+func (m *Manager) launch(app *db.App, port int) (*proc, error) {
+	logFile, err := m.openLog(app)
+	if err != nil {
+		return nil, err
 	}
 
 	if strings.TrimSpace(app.StartCmd) == "" {
@@ -185,7 +214,7 @@ func (m *Manager) launch(app *db.App, port int, runBuild bool, deployLog io.Writ
 	// and everything it spawns in one process group, so stop/kill reaches
 	// the whole tree instead of orphaning grandchildren.
 	cmd := exec.Command("sh", "-c", app.StartCmd)
-	cmd.Dir = appDir
+	cmd.Dir = m.AppDir(app)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	cmd.Env = m.buildEnv(app.ID, port)
@@ -218,6 +247,7 @@ func (m *Manager) StopApp(appID string) error {
 	if running {
 		p.expected = true
 	}
+	delete(m.restarts, appID)
 	m.mu.Unlock()
 
 	if !running {
@@ -255,29 +285,78 @@ func (m *Manager) RestartApp(app *db.App) error {
 }
 
 /*
-DeployRestart restarts an app to pick up new code. When the app has a
-health check configured and is currently running, the restart is
-zero-downtime: the new process starts on a standby port, traffic is
-switched only after the health check passes, and the old process is
-stopped last. Without a health check it falls back to stop+start.
+DeployRestart builds and restarts an app to pick up new code. The old
+process keeps serving during the build, and stays up if the build fails.
+
+With a health check the swap itself is zero-downtime too: the new process
+starts on a standby port, traffic is switched only after the check
+passes, and the old process is stopped last. Without one it is a quick
+stop and start.
 
 deployLog, when non-nil, receives stage progress and build output so
-callers can surface a live view of the deploy. Pass nil when nobody is
-watching.
+callers can surface a live view of the deploy.
 */
 func (m *Manager) DeployRestart(app *db.App, deployLog io.Writer) error {
-	if app.HealthPath == "" || !m.IsRunning(app.ID) {
-		if m.IsRunning(app.ID) {
-			logStage(deployLog, "Stopping current process")
-			if err := m.StopApp(app.ID); err != nil {
-				return err
+	if app.HealthPath != "" && m.IsRunning(app.ID) {
+		return m.zeroDowntimeRestart(app, deployLog)
+	}
+
+	if err := m.build(app, app.Port, deployLog); err != nil {
+		return err
+	}
+	if m.IsRunning(app.ID) {
+		logStage(deployLog, "Stopping old process")
+	}
+	// Also clears a pending crash restart, which would race this start.
+	if err := m.StopApp(app.ID); err != nil {
+		return err
+	}
+	logStage(deployLog, "Starting on port %d", app.Port)
+	if err := m.startApp(app); err != nil {
+		return err
+	}
+	return m.waitUp(app, deployLog)
+}
+
+/*
+waitUp makes "deployed" mean something: it returns once the app accepts
+connections on its port, and fails if the process exits first. An app
+that stays up without listening (a worker, or one that ignores $PORT)
+passes with a note in the log.
+*/
+func (m *Manager) waitUp(app *db.App, deployLog io.Writer) error {
+	m.mu.Lock()
+	p := m.procs[app.ID]
+	m.mu.Unlock()
+	if p == nil {
+		return errExited
+	}
+	addr := fmt.Sprintf("localhost:%d", app.Port)
+	deadline := time.After(m.ListenTimeout)
+	for {
+		select {
+		case <-p.done:
+			return errExited
+		case <-deadline:
+			logStage(deployLog, "Running, but nothing is listening on port %d. Web apps must use the PORT variable", app.Port)
+			return nil
+		case <-time.After(200 * time.Millisecond):
+			if conn, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
+				conn.Close()
+				// Something else may hold the port while the app dies on
+				// "address in use", so make sure ours is still alive.
+				select {
+				case <-p.done:
+					return errExited
+				case <-time.After(300 * time.Millisecond):
+					return nil
+				}
 			}
 		}
-		logStage(deployLog, "Starting on port %d", app.Port)
-		return m.startApp(app, true, deployLog)
 	}
-	return m.zeroDowntimeRestart(app, deployLog)
 }
+
+var errExited = errors.New("the app exited right after starting; the reason is in its logs")
 
 // logStage writes a deploy progress line, tolerating a nil writer.
 func logStage(w io.Writer, format string, args ...interface{}) {
@@ -294,8 +373,11 @@ func (m *Manager) zeroDowntimeRestart(app *db.App, deployLog io.Writer) error {
 		newPort = app.Port + standbyOffset
 	}
 
+	if err := m.build(app, newPort, deployLog); err != nil {
+		return err
+	}
 	logStage(deployLog, "Starting new process on standby port %d", newPort)
-	p, err := m.launch(app, newPort, true, deployLog)
+	p, err := m.launch(app, newPort)
 	if err != nil {
 		return err
 	}
@@ -397,7 +479,7 @@ func (m *Manager) RestoreRunning() error {
 		// Skip the build on restore: a reboot shouldn't re-run every
 		// app's npm install. Builds happen on deploy, pull, and
 		// explicit start/restart.
-		if err := m.startApp(&a, false, nil); err != nil {
+		if err := m.startApp(&a); err != nil {
 			fmt.Fprintf(os.Stderr, "failed to restore app %s: %v\n", app.Name, err)
 		}
 	}
@@ -514,7 +596,7 @@ func (m *Manager) handleCrash(appID string, p *proc) {
 		if app.Status != "restarting" {
 			return // user intervened (stopped or started it manually)
 		}
-		if err := m.startApp(app, false, nil); err != nil {
+		if err := m.startApp(app); err != nil {
 			db.UpdateAppStatus(m.database, appID, "crashed", sql.NullInt64{})
 		}
 	})
@@ -555,27 +637,12 @@ func capLog(path string) {
 	os.WriteFile(path, buf[:n], 0644)
 }
 
-func (m *Manager) writeEnvFile(appID, appDir string) error {
-	envs, err := db.ListEnvs(m.database, appID)
-	if err != nil {
-		return err
-	}
-
-	envPath := filepath.Join(appDir, ".env")
-	f, err := os.Create(envPath)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	for _, e := range envs {
-		fmt.Fprintf(f, "%s=%s\n", e.Key, e.Value)
-	}
-	return nil
-}
-
 func (m *Manager) buildEnv(appID string, port int) []string {
 	env := os.Environ()
+	// Static sites start with "flightdeck static", wherever we live.
+	if exe, err := os.Executable(); err == nil {
+		env = append(env, "PATH="+os.Getenv("PATH")+":"+filepath.Dir(exe))
+	}
 	env = append(env, fmt.Sprintf("PORT=%d", port))
 
 	envs, err := db.ListEnvs(m.database, appID)
