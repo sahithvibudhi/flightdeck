@@ -653,6 +653,7 @@ func (t *mcpTools) finishDeploy(ctx context.Context, req *mcp.CallToolRequest, a
 	result["log_tail"] = strings.Join(lines, "\n")
 
 	if result["status"] == "failed" {
+		result["next"] = "The app exists, so don't create it again. Fix the cause (update_app changes its commands, set_env_vars its variables), then call deploy_app."
 		b, _ := json.MarshalIndent(result, "", "  ")
 		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}}, nil, nil
 	}

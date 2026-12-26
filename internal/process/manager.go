@@ -360,7 +360,7 @@ func (m *Manager) waitUp(app *db.App, deployLog io.Writer) error {
 	}
 	exited := func() error {
 		copyOutput(app, p, deployLog)
-		return errExited
+		return fmt.Errorf("%w (%s); anything it printed is in the log", errExited, p.cmd.ProcessState)
 	}
 	addr := fmt.Sprintf("localhost:%d", app.Port)
 	deadline := time.After(m.ListenTimeout)
@@ -387,7 +387,7 @@ func (m *Manager) waitUp(app *db.App, deployLog io.Writer) error {
 	}
 }
 
-var errExited = errors.New("the app exited right after starting; its output is in the log")
+var errExited = errors.New("the app exited right after starting")
 
 // logStage writes a deploy progress line, tolerating a nil writer.
 func logStage(w io.Writer, format string, args ...interface{}) {

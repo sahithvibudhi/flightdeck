@@ -45,6 +45,9 @@ func CreateAndDeploy(call Caller, in NewApp, note func(string)) (appID string, s
 		return "", nil, err
 	}
 	if in.StartCommand == "" {
+		if found.Empty {
+			return "", nil, errors.New("there are no files there yet, so there is nothing to run")
+		}
 		if found.Start == "" {
 			return "", nil, errors.New("could not tell how to run this code; pass a start command (it must listen on $PORT)")
 		}

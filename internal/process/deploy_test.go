@@ -3,6 +3,7 @@ package process
 import (
 	"bytes"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,7 +77,7 @@ func TestDeploy_OldProcessServesDuringBuild(t *testing.T) {
 
 func TestDeploy_ExitRightAfterStartFails(t *testing.T) {
 	m, _, app := setupDeploy(t, "exit 3", "")
-	if err := m.DeployRestart(app, nil); err != errExited {
+	if err := m.DeployRestart(app, nil); !errors.Is(err, errExited) {
 		t.Fatalf("expected errExited, got %v", err)
 	}
 }

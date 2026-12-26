@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -213,9 +215,15 @@ func TestTokenAllowed_Scopes(t *testing.T) {
 func TestMCP_CreateAppAsksWhenItCannotTell(t *testing.T) {
 	srv, tokens := mcpServer(t)
 	s := mcpConnect(t, srv.URL, tokens["admin"])
-	text, isErr := callTool(t, s, "create_app", map[string]any{"work_dir": t.TempDir()})
+	dir := t.TempDir()
+	text, isErr := callTool(t, s, "create_app", map[string]any{"work_dir": dir})
+	if !isErr || !strings.Contains(text, "no files") {
+		t.Fatalf("an empty folder should be called empty, got err=%v %s", isErr, text)
+	}
+	os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("hi"), 0644)
+	text, isErr = callTool(t, s, "create_app", map[string]any{"work_dir": dir})
 	if !isErr || !strings.Contains(text, "start command") {
-		t.Fatalf("an empty folder should ask for a start command, got err=%v %s", isErr, text)
+		t.Fatalf("unknown code should ask for a start command, got err=%v %s", isErr, text)
 	}
 }
 
@@ -223,7 +231,7 @@ func TestMCP_CheckHealthReportsProblems(t *testing.T) {
 	srv, tokens := mcpServer(t)
 	s := mcpConnect(t, srv.URL, tokens["admin"])
 	text, _ := callTool(t, s, "create_app", map[string]any{"name": "bad", "work_dir": t.TempDir(), "start_command": "exit 1"})
-	if !strings.Contains(text, `"failed"`) {
+	if !strings.Contains(text, `"failed"`) || !strings.Contains(text, "exit status 1") || !strings.Contains(text, "update_app") {
 		t.Fatalf("expected the deploy to fail: %s", text)
 	}
 

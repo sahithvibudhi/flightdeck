@@ -17,6 +17,7 @@ type detectResponse struct {
 	Branch string `json:"branch"`
 	// RuntimeReady is false when the server still needs Runtime installed.
 	RuntimeReady bool `json:"runtime_ready"`
+	Empty        bool `json:"empty"`
 }
 
 /*
@@ -64,7 +65,12 @@ func (h *AppsHandler) Detect(w http.ResponseWriter, r *http.Request) {
 	}
 
 	res := detect.Dir(dir)
-	writeJSON(w, http.StatusOK, detectResponse{Result: res, Branch: branch, RuntimeReady: runtimeReady(res.Runtime)})
+	writeJSON(w, http.StatusOK, detectResponse{Result: res, Branch: branch, RuntimeReady: runtimeReady(res.Runtime), Empty: isEmpty(dir)})
+}
+
+func isEmpty(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	return err == nil && (len(entries) == 0 || len(entries) == 1 && entries[0].Name() == ".git")
 }
 
 // writeCloneError tells the UI when a token would help, so it can ask for
