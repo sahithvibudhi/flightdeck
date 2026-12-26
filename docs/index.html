@@ -3,18 +3,51 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>flightdeck: put your apps on your own server</title>
-<meta name="description" content="Paste a Git repository, get a running app on your own server. One small binary with a dashboard. No Docker. Free and open source.">
+<title>Flightdeck: deploy apps to your own VPS, without Docker</title>
+<meta name="description" content="Self-hosted deploys for a few apps on one Linux server. Paste a Git repository and Flightdeck builds it, runs it, and sets up HTTPS. Free and open source.">
 <link rel="canonical" href="https://sahithvibudhi.github.io/flightdeck/">
+<link rel="describedby" type="text/markdown" href="llms.txt">
+<meta property="og:site_name" content="Flightdeck">
 <meta property="og:type" content="website">
-<meta property="og:title" content="flightdeck">
+<meta property="og:title" content="Put your apps on your own server">
 <meta property="og:description" content="Paste a Git repository, get a running app on your own server. One small binary. No Docker.">
 <meta property="og:url" content="https://sahithvibudhi.github.io/flightdeck/">
-<meta property="og:image" content="https://sahithvibudhi.github.io/flightdeck/screenshots/home.jpg">
+<meta property="og:image" content="https://sahithvibudhi.github.io/flightdeck/site/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Put your apps on your own server, above the Flightdeck dashboard showing a running app">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#2f2b57">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23183a63'/%3E%3Cpath d='M8 19a8 8 0 0 1 16 0z' fill='%23fff'/%3E%3Crect x='4' y='22' width='24' height='2.5' rx='1.25' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="preload" href="site/rethink-sans.woff2" as="font" type="font/woff2" crossorigin>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Flightdeck",
+  "description": "Deploys apps from Git to your own Linux server, with a dashboard, command line, and MCP server. One binary, no Docker.",
+  "url": "https://sahithvibudhi.github.io/flightdeck/",
+  "image": "https://sahithvibudhi.github.io/flightdeck/site/og.jpg",
+  "screenshot": "https://sahithvibudhi.github.io/flightdeck/screenshots/home.jpg",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Linux",
+  "license": "https://opensource.org/license/mit",
+  "isAccessibleForFree": true,
+  "offers": {
+    "@type": "Offer",
+    "price": 0,
+    "priceCurrency": "USD"
+  },
+  "downloadUrl": "https://github.com/sahithvibudhi/flightdeck/releases/latest",
+  "sameAs": "https://github.com/sahithvibudhi/flightdeck",
+  "author": {
+    "@type": "Person",
+    "@id": "https://sahithvibudhi.github.io/#me",
+    "name": "Sahith Vibudhi",
+    "url": "https://sahithvibudhi.github.io/"
+  }
+}
+</script>
 <style>
 @font-face { font-family: "Rethink Sans"; src: url(site/rethink-sans.woff2) format("woff2"); font-weight: 400 800; font-display: swap; }
 @font-face { font-family: "Geist Mono"; src: url(site/geist-mono.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
@@ -106,7 +139,7 @@ footer span { display: inline-flex; align-items: center; margin-right: auto; }
       <div class="cmd">
         <code id="install">curl -sSL https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/scripts/install.sh | sudo bash</code>
         <button type="button" data-copy="install">Copy</button>
-        <p class="note">Run it on a Linux server, then open the link it prints. Free and open source.</p>
+        <p class="note">Run it on a VPS or any Linux server, then open the link it prints. Free and open source.</p>
       </div>
     </div>
   </div>

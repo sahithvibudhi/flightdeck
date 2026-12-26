@@ -1,0 +1,23 @@
+# Flightdeck
+
+> Flightdeck deploys apps from a Git repository to your own Linux server. It is one Go binary with a dashboard, a command line, and an MCP server. It does not use Docker. Free, MIT licensed.
+
+Base URL: https://sahithvibudhi.github.io/flightdeck/
+
+- Install, as root on a Linux server with systemd (amd64 or arm64): `curl -sSL https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/scripts/install.sh | bash`. A person then opens the link it prints and chooses a password.
+- Connect a coding agent: run `flightdeck connect` on the server and use the command it prints. Add `read` or `admin` for another scope.
+- It detects Node, Next.js, Vite, Python, Go, Bun, Deno, and static sites. Web apps must listen on the `PORT` environment variable.
+- It fits a few apps on one server. Apps share one user, normally root, so there is no isolation between them. It has no managed databases, no Docker images, no teams, and no multi-server support.
+
+## Docs
+
+- [README](https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/README.md): what it does, limits, comparison with Coolify, Dokploy, and Kamal, install notes, command line
+- [MCP](MCP.md): connecting an agent, scopes, and every tool
+- [API](API.md): HTTP endpoints, webhooks, and log streaming
+- [Architecture](ARCHITECTURE.md): how the binary, Caddy, SQLite, and app processes fit together
+- [Security](https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/SECURITY.md): threat model and known limits
+
+## Optional
+
+- [Roadmap](ROADMAP.md): what is next and what is out of scope
+- [Changelog](https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/CHANGELOG.md): what changed in each release
