@@ -101,7 +101,12 @@ func (h *AppsHandler) Status(w http.ResponseWriter, r *http.Request) {
 			problem(a.Name, "is up, but its last deploy failed")
 		case a.LastDeployStatus == "failed":
 			problem(a.Name, "is down after a failed deploy")
-			h.explainCrash(&st.Problems[len(st.Problems)-1], &apps[i])
+			p := &st.Problems[len(st.Problems)-1]
+			h.explainCrash(p, &apps[i])
+			if !a.lastDeployRunning {
+				// Its code never ran, so the app's log is about something older.
+				p.Reason, p.MissingEnv = a.lastDeployDetail, process.MissingEnv(a.lastDeployDetail)
+			}
 		case a.PortCheck == "mismatch":
 			problem(a.Name, "is running but nothing listens on its port %d", a.URLPort)
 		}

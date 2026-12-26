@@ -103,6 +103,7 @@ type appResponse struct {
 	LastDeployMsg    string `json:"last_deploy_msg,omitempty"`
 
 	lastDeployRunning bool
+	lastDeployDetail  string
 	// PortCheck says whether the running process group actually listens
 	// on url_port: "ok", "mismatch" (with the ports it does listen on),
 	// or absent when unknown (stopped, just started, or not Linux).
@@ -154,6 +155,7 @@ func (h *AppsHandler) buildAppResponseWith(a *db.App, snap *process.Snapshot) ap
 		resp.LastDeployAt = dep.StartedAt
 		resp.LastDeployStatus = dep.Status
 		resp.LastDeployMsg = dep.CommitMsg
+		resp.lastDeployDetail = dep.Detail
 		resp.lastDeployRunning = dep.ID == a.RunningDeployment
 	}
 	if a.Status == "running" {

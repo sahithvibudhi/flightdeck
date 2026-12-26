@@ -32,7 +32,7 @@
 - Stopping, crashing, or upgrading flightdeck under systemd killed every app and Caddy.
 - A deploy from a server folder overwrote the folder's own `.env`.
 - Changing an app's branch or repository had no effect on the next deploy.
-- A failed build took the app down.
+- A failed build took the app down, on a deploy or a restart.
 - Caddy is restarted if it dies.
 - Creating apps at the same time could fail with a port conflict, and ports used by other programs were handed out.
 - An app could show as stopped right after a deploy while it was running.

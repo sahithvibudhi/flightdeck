@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -231,6 +232,20 @@ func TestFixingAFailedDeployWithARestart(t *testing.T) {
 	}
 	if p := problems(); len(p) != 1 || p[0].Down {
 		t.Errorf("expected only a note about the failed deploy, got %+v", p)
+	}
+
+	// Neither does a restart, which would build v3.
+	if err := h.pm.RestartApp(app); err == nil {
+		t.Error("expected the failing build to fail the restart")
+	}
+	if !h.pm.IsRunning(app.ID) {
+		t.Error("a restart whose build fails must leave the app up")
+	}
+
+	// Once it is stopped, the reason is the build, not an old line in its log.
+	h.pm.StopApp(app.ID)
+	if p := problems(); len(p) != 1 || !strings.Contains(p[0].Reason, "build") || p[0].MissingEnv != "" {
+		t.Errorf("expected the failed build as the reason, got %+v", p)
 	}
 }
 

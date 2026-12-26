@@ -293,11 +293,16 @@ func stopProc(p *proc) {
 	}
 }
 
+// RestartApp builds first, like a deploy, so a build that fails leaves a
+// working app up.
 func (m *Manager) RestartApp(app *db.App) error {
+	if err := m.build(app, app.Port, nil); err != nil {
+		return err
+	}
 	if err := m.StopApp(app.ID); err != nil {
 		return err
 	}
-	return m.StartApp(app)
+	return m.startApp(app)
 }
 
 /*
