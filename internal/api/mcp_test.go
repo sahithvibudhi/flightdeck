@@ -4,8 +4,11 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sahithvibudhi/flightdeck/internal/auth"
@@ -31,7 +34,15 @@ func mcpServer(t *testing.T) (*httptest.Server, map[string]string) {
 	seedTestApp(t, database, "blog", 4100)
 
 	dir := t.TempDir()
-	srv := httptest.NewServer(NewRouter(database, process.NewManager(database, dir), dir))
+	pm := process.NewManager(database, dir)
+	pm.ListenTimeout = 100 * time.Millisecond
+	t.Cleanup(func() {
+		apps, _ := dbpkg.ListApps(database)
+		for _, a := range apps {
+			pm.StopApp(a.ID)
+		}
+	})
+	srv := httptest.NewServer(NewRouter(database, pm, dir))
 	t.Cleanup(srv.Close)
 
 	tokens := map[string]string{}
@@ -158,8 +169,8 @@ func TestMCP_AdminCanConfigure(t *testing.T) {
 	for _, cred := range []string{"admin", "jwt"} {
 		s := mcpConnect(t, srv.URL, tokens[cred])
 		name := "api-" + cred
-		if text, isErr := callTool(t, s, "create_app", map[string]any{"name": name, "start_command": "python3 -m http.server $PORT"}); isErr {
-			t.Fatalf("%s create_app: %s", cred, text)
+		if text, isErr := callTool(t, s, "create_app", map[string]any{"name": name, "work_dir": t.TempDir(), "start_command": "exec sleep 60", "env": map[string]string{"A": "0"}}); isErr || !strings.Contains(text, `"success"`) {
+			t.Fatalf("%s create_app should deploy: %s", cred, text)
 		}
 
 		if text, isErr := callTool(t, s, "set_env_vars", map[string]any{"app": name, "set": map[string]string{"B": "2", "A": "1"}}); isErr {
@@ -198,5 +209,57 @@ func TestTokenAllowed_Scopes(t *testing.T) {
 		if got := tokenAllowed(c.scope, c.method, c.path); got != c.want {
 			t.Errorf("%s %s %s = %v, want %v", c.scope, c.method, c.path, got, c.want)
 		}
+	}
+}
+
+func TestMCP_CreateAppAsksWhenItCannotTell(t *testing.T) {
+	srv, tokens := mcpServer(t)
+	s := mcpConnect(t, srv.URL, tokens["admin"])
+	dir := t.TempDir()
+	text, isErr := callTool(t, s, "create_app", map[string]any{"work_dir": dir})
+	if !isErr || !strings.Contains(text, "no files") {
+		t.Fatalf("an empty folder should be called empty, got err=%v %s", isErr, text)
+	}
+	os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("hi"), 0644)
+	text, isErr = callTool(t, s, "create_app", map[string]any{"work_dir": dir})
+	if !isErr || !strings.Contains(text, "start command") {
+		t.Fatalf("unknown code should ask for a start command, got err=%v %s", isErr, text)
+	}
+}
+
+func TestMCP_CheckHealthReportsProblems(t *testing.T) {
+	srv, tokens := mcpServer(t)
+	s := mcpConnect(t, srv.URL, tokens["admin"])
+	text, _ := callTool(t, s, "create_app", map[string]any{"name": "bad", "work_dir": t.TempDir(), "start_command": "exit 1"})
+	if !strings.Contains(text, `"failed"`) || !strings.Contains(text, "exit status 1") || !strings.Contains(text, "update_app") {
+		t.Fatalf("expected the deploy to fail: %s", text)
+	}
+
+	read := mcpConnect(t, srv.URL, tokens["read"])
+	text, isErr := callTool(t, read, "check_health", nil)
+	if isErr || !strings.Contains(text, `"healthy":false`) || !strings.Contains(text, `{"app":"bad","message":`) {
+		t.Fatalf("check_health should name the broken app, got err=%v %s", isErr, text)
+	}
+}
+
+func TestAppURL(t *testing.T) {
+	app := appResponse{Name: "web", URLPort: 4000}
+	cases := []struct {
+		host  string
+		caddy bool
+		want  string
+	}{
+		{"203.0.113.7:3000", true, "http://web.203-0-113-7.sslip.io"},
+		{"127.0.0.1:3000", true, "http://web.10-0-0-5.sslip.io"},
+		{"panel.example.com", false, "http://10.0.0.5:4000"},
+	}
+	for _, c := range cases {
+		if got := appURL(app, c.host, "10.0.0.5", c.caddy); got != c.want {
+			t.Errorf("appURL(host %s, caddy %v) = %s, want %s", c.host, c.caddy, got, c.want)
+		}
+	}
+	app.Domains = []string{"example.com"}
+	if got := appURL(app, "", "10.0.0.5", true); got != "https://example.com" {
+		t.Errorf("own domain should win, got %s", got)
 	}
 }

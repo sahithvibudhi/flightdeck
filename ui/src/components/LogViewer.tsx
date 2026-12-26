@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { DownloadIcon, CopyIcon } from './Icons';
+import { isErrorLine } from '../lib/deployLog';
 import { toast } from './toastBus';
 
 interface LogViewerProps {
@@ -11,6 +11,14 @@ interface LogViewerProps {
   // When the buffer is capped, tells the reader what they're looking at.
   capNotice?: string;
   compact?: boolean;
+}
+
+// Errors stand out; flightdeck's own lines step back.
+function lineClass(line: string): string | undefined {
+  if (/^===.*(fail|giving up|unexpectedly)/i.test(line)) return 'log-error';
+  if (line.startsWith('===')) return 'log-stage';
+  if (isErrorLine(line)) return 'log-error';
+  return undefined;
 }
 
 /*
@@ -63,34 +71,34 @@ export default function LogViewer({ lines, filename, emptyText = 'No output yet'
   return (
     <div className="logviewer">
       <div className="logviewer-toolbar">
-        <input
+        {!compact && <input
           className="logviewer-filter"
           type="search"
-          placeholder="Filter lines"
+          placeholder="Filter"
           value={filter}
           onChange={e => setFilter(e.target.value)}
           aria-label="Filter log lines"
-        />
+        />}
         <span className="logviewer-count">
-          {filter ? `${visible.length} of ${lines.length}` : `${lines.length} lines`}
+          {filter ? `${visible.length} of ${lines.length}` : ''}
         </span>
         <div className="logviewer-actions">
           {!follow && (
             <button
-              className="btn btn-sm btn-secondary"
+              className="btn btn-small"
               onClick={() => {
                 setFollow(true);
                 if (paneRef.current) paneRef.current.scrollTop = paneRef.current.scrollHeight;
               }}
             >
-              Follow
+              Jump to the newest
             </button>
           )}
-          <button className="btn btn-sm btn-ghost btn-icon" onClick={copyAll} title="Copy" aria-label="Copy log">
-            <CopyIcon />
+          <button className="btn btn-small btn-quiet" onClick={copyAll}>
+            Copy
           </button>
-          <button className="btn btn-sm btn-ghost btn-icon" onClick={download} title="Download" aria-label="Download log">
-            <DownloadIcon />
+          <button className="btn btn-small btn-quiet" onClick={download}>
+            Download
           </button>
         </div>
       </div>
@@ -101,7 +109,9 @@ export default function LogViewer({ lines, filename, emptyText = 'No output yet'
         tabIndex={0}
         aria-label="Log output"
       >
-        {visible.length > 0 ? visible.join('\n') : (filter ? 'No lines match the filter' : emptyText)}
+        {visible.length > 0
+          ? visible.map((l, i) => <div key={i} className={lineClass(l)}>{l || ' '}</div>)
+          : (filter ? 'No lines match.' : emptyText)}
       </div>
       {capNotice && lines.length > 0 && <div className="logviewer-notice">{capNotice}</div>}
     </div>

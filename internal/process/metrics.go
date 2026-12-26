@@ -110,7 +110,7 @@ func (s *Snapshot) proc(appID string) *proc {
 	return p
 }
 
-// AppMetrics returns CPU and memory for the app's process group, or
+// AppMetrics returns recent CPU (see Manager.Sample) and memory for the app's process group, or
 // zeroes when it is not running or can't be read.
 func (s *Snapshot) AppMetrics(appID string) Metrics {
 	p := s.proc(appID)
@@ -121,8 +121,14 @@ func (s *Snapshot) AppMetrics(appID string) Metrics {
 	if g == nil {
 		return Metrics{}
 	}
+	cpu := g.cpu
+	s.m.mu.Lock()
+	if recent, ok := s.m.cpuRecent[appID]; ok && s.m.cpuPrev[appID].pid == p.pid {
+		cpu = recent
+	}
+	s.m.mu.Unlock()
 	return Metrics{
-		CPU:    roundTo(g.cpu, 1),
+		CPU:    roundTo(cpu, 1),
 		Memory: roundTo(g.rssKB/1024, 1),
 	}
 }

@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	dbpkg "github.com/sahithvibudhi/flightdeck/internal/db"
 	"github.com/sahithvibudhi/flightdeck/internal/process"
@@ -20,6 +24,7 @@ func setupAppsHandler(t *testing.T) (*AppsHandler, *sql.DB) {
 	seedTestConfig(t, db, "hash", "secret")
 	dir := t.TempDir()
 	pm := process.NewManager(db, dir)
+	pm.ListenTimeout = 200 * time.Millisecond
 	SetRouteRemover(func(id string) error { return nil })
 	return NewAppsHandler(db, pm, dir), db
 }
@@ -71,8 +76,8 @@ func TestCreateApp_Manual(t *testing.T) {
 	if app.Name != "myapp" {
 		t.Errorf("expected myapp, got %s", app.Name)
 	}
-	if app.Port != 4000 {
-		t.Errorf("expected 4000, got %d", app.Port)
+	if app.Port < 4000 {
+		t.Errorf("expected a port from 4000 up, got %d", app.Port)
 	}
 }
 
@@ -199,5 +204,28 @@ func TestLogs_WithFile(t *testing.T) {
 	json.Unmarshal(rr.Body.Bytes(), &resp)
 	if len(resp["lines"]) != 2 {
 		t.Errorf("expected 2 lines, got %d", len(resp["lines"]))
+	}
+}
+
+func TestCreateApp_SimultaneousCreatesGetTheirOwnPorts(t *testing.T) {
+	h, _ := setupAppsHandler(t)
+	var wg sync.WaitGroup
+	ports := make([]int, 5)
+	for i := range ports {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			app, err := h.insertApp(fmt.Sprintf("app%d", i), "true", "", "", 0, "/dev/null", sql.NullString{}, sql.NullString{})
+			if err != nil {
+				t.Errorf("create %d: %v", i, err)
+				return
+			}
+			ports[i] = app.Port
+		}()
+	}
+	wg.Wait()
+	slices.Sort(ports)
+	if len(slices.Compact(ports)) != 5 {
+		t.Errorf("ports are not unique: %v", ports)
 	}
 }

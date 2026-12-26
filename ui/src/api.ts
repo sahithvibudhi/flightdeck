@@ -42,6 +42,15 @@ function setOffline(v: boolean) {
 
 export const SESSION_EXPIRED_KEY = 'session_expired';
 
+// needsAuth: a git token would probably fix this.
+export class ApiError extends Error {
+  needsAuth: boolean;
+  constructor(message: string, needsAuth: boolean) {
+    super(message);
+    this.needsAuth = needsAuth;
+  }
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -73,7 +82,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
   const data = await res.json();
   if (!res.ok) {
-    throw new Error(data.error || 'Request failed');
+    throw new ApiError(data.error || 'Request failed', !!data.needs_auth);
   }
   return data as T;
 }
@@ -81,10 +90,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 export const getSetupStatus = () =>
   request<{ needs_setup: boolean }>('/setup/status');
 
-export const completeSetup = (setupCode: string, username: string, password: string, domain?: string) =>
+export const completeSetup = (setupCode: string, username: string, password: string) =>
   request<{ token: string }>('/setup', {
     method: 'POST',
-    body: JSON.stringify({ setup_code: setupCode, username, password, domain: domain || '' }),
+    body: JSON.stringify({ setup_code: setupCode, username, password }),
   });
 
 export const login = (username: string, password: string) =>
@@ -120,6 +129,7 @@ export interface App {
   created_at: string;
   last_deploy_at?: string;
   last_deploy_status?: string;
+  last_deploy_msg?: string;
   // "ok" | "mismatch"; absent when unknown (stopped or just started).
   port_check?: string;
   listening_ports?: number[];
@@ -131,7 +141,6 @@ export const deleteApp = (id: string) => request(`/apps/${id}`, { method: 'DELET
 export const startApp = (id: string) => request(`/apps/${id}/start`, { method: 'POST' });
 export const stopApp = (id: string) => request(`/apps/${id}/stop`, { method: 'POST' });
 export const restartApp = (id: string) => request(`/apps/${id}/restart`, { method: 'POST' });
-export const pullApp = (id: string) => request<{ output: string }>(`/apps/${id}/pull`, { method: 'POST' });
 export const getAppLogs = (id: string, lines = 100) =>
   request<{ lines: string[] }>(`/apps/${id}/logs?lines=${lines}`);
 
@@ -147,16 +156,26 @@ export function streamAppLogs(id: string): EventSource {
 export interface Deployment {
   id: string;
   triggered_by: string;
-  status: string;
+  status: 'running' | 'success' | 'failed';
   detail: string;
   commit_sha: string;
   commit_msg: string;
   started_at: string;
   finished_at: string | null;
+  // The version the app runs now.
+  live?: boolean;
 }
 
 export const listDeployments = (id: string) =>
   request<Deployment[]>(`/apps/${id}/deployments`);
+
+export interface RecentDeployment extends Deployment {
+  app_id: string;
+  app_name: string;
+}
+
+// The newest deployments across all apps.
+export const listRecentDeployments = () => request<RecentDeployment[]>('/deployments');
 
 export const deployApp = (id: string) =>
   request<{ deployment_id: string }>(`/apps/${id}/deploy`, { method: 'POST' });
@@ -203,19 +222,37 @@ export const updateApp = (id: string, data: {
 export const rotateWebhookSecret = (appId: string) =>
   request<{ webhook_secret: string }>(`/apps/${appId}/webhook-secret`, { method: 'POST' });
 
-export async function uploadZip(appId: string, file: File): Promise<{ message: string }> {
-  const token = getToken();
-  const formData = new FormData();
-  formData.append('file', file);
-  const res = await fetch(`${BASE}/apps/${appId}/upload`, {
+async function sendZip<T>(path: string, file: File): Promise<T> {
+  const form = new FormData();
+  form.append('file', file);
+  const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-    body: formData,
+    headers: { Authorization: `Bearer ${getToken()}` },
+    body: form,
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Upload failed');
-  return data;
+  return data as T;
 }
+
+export const uploadZip = (appId: string, file: File) =>
+  sendZip<{ message: string }>(`/apps/${appId}/upload`, file);
+
+// What the server worked out about some code that isn't an app yet.
+export interface Detected {
+  runtime: string;
+  label: string;
+  build_command: string;
+  start_command: string;
+  branch: string;
+  runtime_ready: boolean;
+}
+
+export const detectRepo = (repoUrl: string) =>
+  request<Detected>('/detect', { method: 'POST', body: JSON.stringify({ repo_url: repoUrl }) });
+export const detectFolder = (workDir: string) =>
+  request<Detected>('/detect', { method: 'POST', body: JSON.stringify({ work_dir: workDir }) });
+export const detectZip = (file: File) => sendZip<Detected>('/detect', file);
 
 export const installRuntime = (name: string) =>
   request<{ message: string; output: string }>('/system/install', {
@@ -229,8 +266,7 @@ export interface EnvVar {
 }
 
 /*
-Mirrors the server-side rule: keys must be valid shell identifiers or
-the .env file written at app start would be corrupt. Returns an error
+Mirrors the server-side rule: keys must be valid shell identifiers. Returns an error
 message for the first invalid entry, or null.
 */
 export function findInvalidEnv(envs: EnvVar[]): string | null {
@@ -342,8 +378,45 @@ export interface ServerSnapshot {
   timestamp: string;
 }
 
-export interface ServerMetricsHistory {
-  snapshots: ServerSnapshot[];
+export interface AppSample {
+  cpu_percent: number;
+  memory_mb: number;
+  timestamp: string;
 }
 
-export const getServerMetrics = () => request<ServerMetricsHistory>('/system/metrics');
+// Both cover the last hour, one sample every 30 seconds.
+export const getServerMetrics = () => request<{ snapshots: ServerSnapshot[] }>('/system/metrics');
+export const getAppMetrics = (id: string) => request<{ samples: AppSample[] }>(`/apps/${id}/metrics`);
+
+export interface Problem {
+  app?: string;
+  message: string;
+  // Visitors can't reach the app.
+  down?: boolean;
+  // The app's own words, from its log.
+  reason?: string;
+  missing_env?: string;
+  last_good?: { id: string; commit_sha: string; commit_msg: string };
+}
+
+export interface Status {
+  healthy: boolean;
+  problems: Problem[];
+  server?: ServerSnapshot;
+  server_ip: string;
+  caddy: { running: boolean };
+}
+
+export const getStatus = () => request<Status>('/status');
+
+// What the dashboard needs to picture an app.
+export interface Face {
+  kind: 'page' | 'text' | '';
+  embed: boolean;
+  title?: string;
+  color?: string;
+  text?: string;
+  error_code?: number;
+}
+
+export const getFace = (id: string) => request<Face>(`/apps/${id}/face`);

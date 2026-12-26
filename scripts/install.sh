@@ -61,22 +61,24 @@ fi
 chmod +x "${TMP_DIR}/flightdeck"
 mv "${TMP_DIR}/flightdeck" /usr/local/bin/flightdeck
 
+# Only root may look inside: the data includes secrets and app env vars.
 mkdir -p /var/flightdeck/apps
+chmod 700 /var/flightdeck
 mkdir -p /var/flightdeck/caddy
 
 # Best-effort dependencies: git (for GitHub deploys) and Caddy (for
 # domains + automatic SSL). Failures are not fatal — both can be
-# installed later from the Settings page.
+# installed later from the Server page.
 if ! command -v git >/dev/null 2>&1; then
   echo "Installing git..."
   if command -v apt-get >/dev/null 2>&1; then
-    apt-get update -qq && apt-get install -y -qq git || echo "  git install failed — install it later from Settings."
+    apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git >/dev/null 2>&1 || echo "  git install failed — install it later from the Server page."
   elif command -v yum >/dev/null 2>&1; then
-    yum install -y -q git || echo "  git install failed — install it later from Settings."
+    yum install -y -q git || echo "  git install failed — install it later from the Server page."
   elif command -v apk >/dev/null 2>&1; then
-    apk add --quiet git || echo "  git install failed — install it later from Settings."
+    apk add --quiet git || echo "  git install failed — install it later from the Server page."
   else
-    echo "  No supported package manager found — install git later from Settings."
+    echo "  No supported package manager found — install git later from the Server page."
   fi
 fi
 
@@ -87,9 +89,12 @@ if ! command -v caddy >/dev/null 2>&1; then
     echo "  Installed $(caddy version 2>/dev/null | head -c 40)"
   else
     rm -f /usr/local/bin/caddy
-    echo "  Caddy download failed — install it later from Settings."
+    echo "  Caddy download failed — install it later from the Server page."
   fi
 fi
+
+WAIT=20
+[ -f /var/flightdeck/flightdeck.db ] && WAIT=2
 
 cat > /etc/systemd/system/flightdeck.service <<EOF
 [Unit]
@@ -102,6 +107,10 @@ Restart=always
 RestartSec=5
 WorkingDirectory=/var/flightdeck
 Environment=FLIGHTDECK_DATA_DIR=/var/flightdeck
+Environment=HOME=/root
+# Apps and Caddy are children of this service. Signal only flightdeck
+# itself, so stopping, crashing, or upgrading it never takes them down.
+KillMode=process
 
 [Install]
 WantedBy=multi-user.target
@@ -115,8 +124,9 @@ IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 
 # flightdeck writes a one-time setup code on first start; the browser
 # setup page asks for it so nobody else can claim a fresh server.
+# On a reinstall there is no code to wait for.
 CODE=""
-for _ in $(seq 1 20); do
+for _ in $(seq 1 "$WAIT"); do
   if [ -s /var/flightdeck/setup-code ]; then
     CODE=$(cat /var/flightdeck/setup-code)
     break
@@ -127,14 +137,19 @@ done
 echo ""
 echo "flightdeck is installed and running."
 echo ""
-echo "Finish setup in your browser:"
-echo ""
-echo "  http://${IP:-<your-server-ip>}:3000"
-echo ""
 if [ -n "$CODE" ]; then
-  echo "Setup code: ${CODE}"
+  echo "Open this link to finish (it contains your one-time setup code):"
   echo ""
-  echo "(Lost it? sudo cat /var/flightdeck/setup-code)"
+  echo "  http://${IP:-<your-server-ip>}:3000/setup#${CODE}"
+else
+  echo "Open the dashboard:"
   echo ""
+  echo "  http://${IP:-<your-server-ip>}:3000"
 fi
-echo "(You can also run 'sudo flightdeck' in a terminal for interactive setup.)"
+echo ""
+case "$IP" in
+  10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*)
+    echo "($IP is a private address. From outside this network, use the server's public IP.)"
+    echo ""
+    ;;
+esac

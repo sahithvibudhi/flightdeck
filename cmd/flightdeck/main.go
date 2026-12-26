@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	flightdeck "github.com/sahithvibudhi/flightdeck"
 	"github.com/sahithvibudhi/flightdeck/internal/api"
@@ -27,6 +28,16 @@ func main() {
 	dataDir := os.Getenv("FLIGHTDECK_DATA_DIR")
 	if dataDir == "" {
 		dataDir = defaultDataDir
+	}
+
+	if runCLI(os.Args[1:], dataDir) {
+		return
+	}
+
+	// systemd doesn't set HOME for root services, and go, npm, and bun
+	// all refuse to build without it.
+	if os.Getenv("HOME") == "" {
+		os.Setenv("HOME", "/root")
 	}
 
 	if err := os.MkdirAll(filepath.Join(dataDir, "apps"), 0755); err != nil {
@@ -69,25 +80,44 @@ func main() {
 		setup.ClearSetupCode(dataDir)
 	}
 
+	// routeApp points everything that serves an app at the given port: its
+	// own domains and its built-in sslip.io address.
+	routeApp := func(app *db.App, port int) error {
+		// A convenience address must never fail a deploy; the domains
+		// below still do when Caddy is unreachable.
+		if err := proxy.AddAppRoute(app.ID, app.Name, port); err != nil {
+			log.Printf("warning: %s has no built-in address: %v", app.Name, err)
+		}
+		domains, err := db.ListDomains(database, app.ID)
+		if err != nil {
+			return err
+		}
+		for _, d := range domains {
+			if err := proxy.AddRoute(d.ID, d.Domain, port); err != nil {
+				return fmt.Errorf("%s: %w", d.Domain, err)
+			}
+		}
+		return nil
+	}
+
 	registerRoutes := func() {
+		if err := proxy.AddNotFound(); err != nil {
+			log.Printf("warning: %v", err)
+		}
 		if cfg, err := db.GetConfig(database); err == nil && cfg.PanelDomain.Valid {
 			if err := proxy.AddRoute("flightdeck-panel", cfg.PanelDomain.String, 3000); err != nil {
 				log.Printf("warning: failed to register panel domain: %v", err)
 			}
 		}
 
-		domains, err := db.ListAllDomains(database)
+		apps, err := db.ListApps(database)
 		if err != nil {
-			log.Printf("warning: failed to list domains: %v", err)
+			log.Printf("warning: failed to list apps: %v", err)
 			return
 		}
-		for _, d := range domains {
-			app, err := db.GetApp(database, d.AppID)
-			if err != nil {
-				continue
-			}
-			if err := proxy.AddRoute(d.ID, d.Domain, app.EffectivePort()); err != nil {
-				log.Printf("warning: failed to register domain %s: %v", d.Domain, err)
+		for i := range apps {
+			if err := routeApp(&apps[i], apps[i].EffectivePort()); err != nil {
+				log.Printf("warning: failed to register routes for %s: %v", apps[i].Name, err)
 			}
 		}
 	}
@@ -95,13 +125,13 @@ func main() {
 	caddy := proxy.NewCaddy(dataDir)
 	if err := caddy.Start(); err != nil {
 		log.Printf("warning: failed to start caddy: %v", err)
-		log.Println("continuing without reverse proxy (domains won't work) — install Caddy from Settings")
+		log.Println("continuing without reverse proxy (domains won't work); install Caddy from the dashboard")
 	} else {
-		defer caddy.Stop()
 		registerRoutes()
 	}
+	go caddy.Supervise(10*time.Second, registerRoutes)
 
-	// Installing Caddy from the Settings page starts the proxy and
+	// Installing Caddy from the Server page starts the proxy and
 	// registers all routes immediately, no restart needed.
 	api.SetCaddyInstalledHook(func() error {
 		if err := caddy.Start(); err != nil {
@@ -114,25 +144,22 @@ func main() {
 	if err := system.InitMetricsTable(database); err != nil {
 		log.Fatalf("failed to init metrics table: %v", err)
 	}
-	system.StartCollector(database)
-
 	pm := process.NewManager(database, dataDir)
 	pm.SetRouteSwitcher(func(appID string, port int) error {
-		domains, err := db.ListDomains(database, appID)
+		app, err := db.GetApp(database, appID)
 		if err != nil {
 			return err
 		}
-		for _, d := range domains {
-			proxy.RemoveRoute(d.ID)
-			if err := proxy.AddRoute(d.ID, d.Domain, port); err != nil {
-				return err
-			}
-		}
-		return nil
+		return routeApp(app, port)
 	})
 	if err := pm.RestoreRunning(); err != nil {
 		log.Printf("warning: failed to restore apps: %v", err)
 	}
+	system.StartCollector(database, func() {
+		for id, use := range pm.Sample() {
+			system.StoreAppSample(database, id, use.CPU, use.Memory)
+		}
+	})
 
 	uiDist, err := fs.Sub(flightdeck.UIFiles, "ui/dist")
 	if err != nil {

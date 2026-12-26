@@ -6,9 +6,9 @@ The endpoint is `/mcp` on your panel, for example `https://panel.example.com/mcp
 
 ## Connect
 
-The easy way: open **Settings → Connect an AI agent**, pick a scope, click **Create token**, and copy the command it shows.
+The easy way: open **Agents**, pick what it may do, click **Connect**, and copy the command it shows. Or run `sudo flightdeck connect` on the server; add `read` or `admin` for another scope.
 
-By hand, with a token from **Settings → API Tokens**:
+By hand, with a token from the same page:
 
 ```bash
 claude mcp add --transport http flightdeck https://panel.example.com/mcp \
@@ -44,6 +44,7 @@ No scope can create or delete tokens; that stays with the dashboard login. Start
 
 | Tool | Scope | What it does |
 |---|---|---|
+| `check_health` | read | what is wrong, if anything, plus every app with its address and usage; the place to start |
 | `list_apps` | read | every app with status, port, domains, CPU, memory, last deploy, port check |
 | `get_app` | read | one app in full; `port_check: "mismatch"` means it listens on the wrong port |
 | `get_app_logs` | read | tail of stdout and stderr |
@@ -54,7 +55,8 @@ No scope can create or delete tokens; that stays with the dashboard login. Start
 | `deploy_app` | deploy | pull, build, restart; waits and returns the result and log tail |
 | `rollback_deployment` | deploy | redeploy a previous commit; waits for the result |
 | `start_app`, `stop_app`, `restart_app` | deploy | process control |
-| `create_app` | admin | new app from a git repo or a server directory |
+| `create_app` | admin | puts a git repo or server directory online: detects the commands, installs a missing runtime, deploys, returns the address |
+| `update_app` | admin | change the start or build command, branch, or health check |
 | `add_domain`, `remove_domain` | admin | serve an app on a domain with automatic SSL |
 | `set_env_vars` | admin | add, change, or remove variables, keeping the rest |
 
@@ -65,10 +67,10 @@ Apps can be referred to by name. Webhook secrets and env var values are never re
 - "What's running on my server and is anything unhealthy?"
 - "Deploy the api app and tell me if it worked."
 - "The blog is returning 502, figure out why."
-- "Create an app from github.com/me/site, deploy it, and put it on site.example.com."
+- "Put github.com/me/site online at site.example.com."
 
 ## Security notes
 
-- Use HTTPS. Set a panel domain in Settings so the token is not sent in plain text. The Settings card warns when it is.
-- Tokens don't expire. Revoke one in Settings and it stops working on the next request.
+- Use HTTPS. Set a dashboard address on the Server page so the token is not sent in plain text. The Agents page warns when it is.
+- Tokens don't expire. Remove one on the Agents page and it stops working on the next request.
 - Every tool call goes through the same auth and scope checks as the REST API.

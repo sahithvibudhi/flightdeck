@@ -79,6 +79,9 @@ type App struct {
 	PID           sql.NullInt64
 	LogPath       string
 	CreatedAt     string
+	// RunningDeployment is the deployment whose code the process runs. Empty
+	// for apps last started before this was recorded.
+	RunningDeployment string
 }
 
 /*
@@ -95,7 +98,7 @@ func (a *App) EffectivePort() int {
 
 func ListApps(db *sql.DB) ([]App, error) {
 	rows, err := db.Query(
-		`SELECT id, name, repo_url, branch, port, start_cmd, build_cmd, work_dir, webhook_secret, health_path, active_port, status, pid, log_path, created_at FROM apps ORDER BY created_at`,
+		`SELECT id, name, repo_url, branch, port, start_cmd, build_cmd, work_dir, webhook_secret, health_path, active_port, status, pid, log_path, created_at, running_deployment FROM apps ORDER BY created_at`,
 	)
 	if err != nil {
 		return nil, err
@@ -105,7 +108,7 @@ func ListApps(db *sql.DB) ([]App, error) {
 	var apps []App
 	for rows.Next() {
 		var a App
-		if err := rows.Scan(&a.ID, &a.Name, &a.RepoURL, &a.Branch, &a.Port, &a.StartCmd, &a.BuildCmd, &a.WorkDir, &a.WebhookSecret, &a.HealthPath, &a.ActivePort, &a.Status, &a.PID, &a.LogPath, &a.CreatedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.RepoURL, &a.Branch, &a.Port, &a.StartCmd, &a.BuildCmd, &a.WorkDir, &a.WebhookSecret, &a.HealthPath, &a.ActivePort, &a.Status, &a.PID, &a.LogPath, &a.CreatedAt, &a.RunningDeployment); err != nil {
 			return nil, err
 		}
 		apps = append(apps, a)
@@ -116,12 +119,18 @@ func ListApps(db *sql.DB) ([]App, error) {
 func GetApp(db *sql.DB, id string) (*App, error) {
 	var a App
 	err := db.QueryRow(
-		`SELECT id, name, repo_url, branch, port, start_cmd, build_cmd, work_dir, webhook_secret, health_path, active_port, status, pid, log_path, created_at FROM apps WHERE id = ?`, id,
-	).Scan(&a.ID, &a.Name, &a.RepoURL, &a.Branch, &a.Port, &a.StartCmd, &a.BuildCmd, &a.WorkDir, &a.WebhookSecret, &a.HealthPath, &a.ActivePort, &a.Status, &a.PID, &a.LogPath, &a.CreatedAt)
+		`SELECT id, name, repo_url, branch, port, start_cmd, build_cmd, work_dir, webhook_secret, health_path, active_port, status, pid, log_path, created_at, running_deployment FROM apps WHERE id = ?`, id,
+	).Scan(&a.ID, &a.Name, &a.RepoURL, &a.Branch, &a.Port, &a.StartCmd, &a.BuildCmd, &a.WorkDir, &a.WebhookSecret, &a.HealthPath, &a.ActivePort, &a.Status, &a.PID, &a.LogPath, &a.CreatedAt, &a.RunningDeployment)
 	if err != nil {
 		return nil, err
 	}
 	return &a, nil
+}
+
+func AppNameTaken(db *sql.DB, name string) (bool, error) {
+	var n int
+	err := db.QueryRow(`SELECT COUNT(*) FROM apps WHERE name = ?`, name).Scan(&n)
+	return n > 0, err
 }
 
 func NextPort(db *sql.DB) (int, error) {
@@ -262,9 +271,24 @@ func SetDeploymentCommit(db *sql.DB, id, sha, msg string) error {
 	return err
 }
 
+/*
+SetRunningDeployment records which deployment's code an app was just
+started from: the newest one that got as far as updating the code. That can
+be a deployment that failed, when its code only needed a variable set.
+*/
+func SetRunningDeployment(db *sql.DB, appID string) error {
+	_, err := db.Exec(
+		`UPDATE apps SET running_deployment = COALESCE((
+			SELECT d.id FROM deployments d
+			WHERE d.app_id = apps.id AND (d.commit_sha != '' OR COALESCE(apps.repo_url, '') = '')
+			ORDER BY d.started_at DESC, d.rowid DESC LIMIT 1), '')
+		 WHERE id = ?`, appID)
+	return err
+}
+
 func ListDeployments(db *sql.DB, appID string, limit int) ([]Deployment, error) {
 	rows, err := db.Query(
-		`SELECT id, app_id, triggered_by, status, detail, commit_sha, commit_msg, started_at, finished_at FROM deployments WHERE app_id = ? ORDER BY started_at DESC LIMIT ?`,
+		`SELECT id, app_id, triggered_by, status, detail, commit_sha, commit_msg, started_at, finished_at FROM deployments WHERE app_id = ? ORDER BY started_at DESC, rowid DESC LIMIT ?`,
 		appID, limit,
 	)
 	if err != nil {
@@ -281,6 +305,51 @@ func ListDeployments(db *sql.DB, appID string, limit int) ([]Deployment, error) 
 		deps = append(deps, d)
 	}
 	return deps, rows.Err()
+}
+
+// RecentDeployment is a deployment with the name of its app.
+type RecentDeployment struct {
+	Deployment
+	AppName string
+}
+
+// ListRecentDeployments returns the newest deployments across all apps.
+func ListRecentDeployments(db *sql.DB, limit int) ([]RecentDeployment, error) {
+	rows, err := db.Query(
+		`SELECT d.id, d.app_id, a.name, d.triggered_by, d.status, d.detail, d.commit_sha, d.commit_msg, d.started_at, d.finished_at
+		 FROM deployments d JOIN apps a ON a.id = d.app_id ORDER BY d.started_at DESC, d.rowid DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var deps []RecentDeployment
+	for rows.Next() {
+		var d RecentDeployment
+		if err := rows.Scan(&d.ID, &d.AppID, &d.AppName, &d.TriggeredBy, &d.Status, &d.Detail, &d.CommitSHA, &d.CommitMsg, &d.StartedAt, &d.FinishedAt); err != nil {
+			return nil, err
+		}
+		deps = append(deps, d)
+	}
+	return deps, rows.Err()
+}
+
+/*
+LastGoodDeployment is the version to go back to when the current one is
+broken: the newest successful deployment of a different commit than the
+one deployed last. Nil when there is none.
+*/
+func LastGoodDeployment(db *sql.DB, appID string) (*Deployment, error) {
+	deps, err := ListDeployments(db, appID, 100)
+	if err != nil || len(deps) == 0 {
+		return nil, err
+	}
+	for i := range deps {
+		if d := &deps[i]; d.Status == "success" && d.CommitSHA != "" && d.CommitSHA != deps[0].CommitSHA {
+			return d, nil
+		}
+	}
+	return nil, nil
 }
 
 // LatestDeployment returns the newest deployment for an app, or nil

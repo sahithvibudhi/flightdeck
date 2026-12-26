@@ -4,6 +4,7 @@ import (
 	"database/sql"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/sahithvibudhi/flightdeck/internal/db"
 	"github.com/sahithvibudhi/flightdeck/internal/process"
 	"github.com/sahithvibudhi/flightdeck/internal/proxy"
 )
@@ -13,6 +14,8 @@ func NewRouter(database *sql.DB, pm *process.Manager, dataDir string) *chi.Mux {
 
 	SetRouteRemover(proxy.RemoveRoute)
 	SetRouteAdder(proxy.AddRoute)
+	syncRoutes = func(app *db.App) { proxy.AddAppRoute(app.ID, app.Name, app.EffectivePort()) }
+	removeAppRoute = func(appID string) { proxy.RemoveAppRoute(appID) }
 
 	authHandler := NewAuthHandler(database)
 	appsHandler := NewAppsHandler(database, pm, dataDir)
@@ -43,6 +46,7 @@ func NewRouter(database *sql.DB, pm *process.Manager, dataDir string) *chi.Mux {
 			r.Get("/apps", appsHandler.List)
 			r.Post("/apps", appsHandler.Create)
 			r.Post("/apps/sample", appsHandler.CreateSample)
+			r.Post("/detect", appsHandler.Detect)
 			r.Get("/apps/{id}", appsHandler.Get)
 			r.Put("/apps/{id}", appsHandler.Update)
 			r.Delete("/apps/{id}", appsHandler.Delete)
@@ -57,6 +61,9 @@ func NewRouter(database *sql.DB, pm *process.Manager, dataDir string) *chi.Mux {
 			r.Post("/apps/{id}/deployments/{depID}/rollback", appsHandler.Rollback)
 			r.Get("/apps/{id}/deployments/{depID}/logs", appsHandler.DeploymentLogs)
 			r.Get("/apps/{id}/deployments/{depID}/logs/stream", appsHandler.DeploymentLogsStream)
+			r.Get("/apps/{id}/metrics", appsHandler.Metrics)
+			r.Get("/apps/{id}/face", appsHandler.Face)
+			r.Get("/deployments", appsHandler.RecentDeployments)
 			r.Get("/apps/{id}/logs", appsHandler.Logs)
 			r.Get("/apps/{id}/logs/stream", appsHandler.LogsStream)
 
@@ -76,6 +83,7 @@ func NewRouter(database *sql.DB, pm *process.Manager, dataDir string) *chi.Mux {
 			r.Put("/settings/git-token", settingsHandler.UpdateGitToken)
 			r.Put("/settings/notifications", settingsHandler.UpdateNotifications)
 			r.Post("/settings/notifications/test", settingsHandler.TestNotifications)
+			r.Get("/status", appsHandler.Status)
 			r.Get("/system", settingsHandler.SystemInfo)
 			r.Get("/system/metrics", settingsHandler.ServerMetrics)
 			r.Post("/system/install", settingsHandler.InstallRuntime)

@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"fmt"
+	"os"
 	"strings"
 
 	_ "modernc.org/sqlite"
@@ -72,6 +73,7 @@ var migrations = []string{
 		last_used  DATETIME
 	)`,
 	`ALTER TABLE deployments ADD COLUMN log TEXT DEFAULT ''`,
+	`ALTER TABLE apps ADD COLUMN running_deployment TEXT NOT NULL DEFAULT ''`,
 }
 
 func Open(path string) (*sql.DB, error) {
@@ -85,6 +87,13 @@ func Open(path string) (*sql.DB, error) {
 
 	if err := db.Ping(); err != nil {
 		return nil, fmt.Errorf("ping database: %w", err)
+	}
+
+	// It holds the login-signing secret and git tokens.
+	if path != ":memory:" {
+		if err := os.Chmod(path, 0600); err != nil {
+			return nil, fmt.Errorf("protect database: %w", err)
+		}
 	}
 
 	for _, m := range migrations {

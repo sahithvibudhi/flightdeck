@@ -7,6 +7,9 @@ import (
 	"strings"
 )
 
+// The Bun and Deno installers stop without unzip, which bare servers lack.
+const needUnzip = `command -v unzip >/dev/null || { if command -v apt-get >/dev/null; then apt-get update -qq && apt-get install -y -qq unzip; elif command -v yum >/dev/null; then yum install -y unzip; else apk add --quiet unzip; fi; } || exit 1; `
+
 func InstallRuntime(name string) (string, error) {
 	if runtime.GOOS != "linux" {
 		return "", fmt.Errorf("automatic install is only supported on Linux")
@@ -27,7 +30,7 @@ func InstallRuntime(name string) (string, error) {
 		})
 	case "go":
 		return runInstall([]installOption{
-			{"sh", []string{"sh", "-c", "curl -fsSL https://go.dev/dl/go1.23.4.linux-" + runtime.GOARCH + ".tar.gz | tar -C /usr/local -xzf - && ln -sf /usr/local/go/bin/go /usr/local/bin/go"}},
+			{"sh", []string{"sh", "-c", "V=$(curl -fsSL 'https://go.dev/VERSION?m=text' | head -n1) && [ -n \"$V\" ] && T=$(mktemp -d) && curl -fsSL \"https://go.dev/dl/$V.linux-" + runtime.GOARCH + ".tar.gz\" -o $T/go.tgz && tar -C $T -xzf $T/go.tgz && rm -rf /usr/local/go && mv $T/go /usr/local/go && rm -rf $T && ln -sf /usr/local/go/bin/go /usr/local/bin/go"}},
 		})
 	case "docker":
 		return runInstall([]installOption{
@@ -35,11 +38,11 @@ func InstallRuntime(name string) (string, error) {
 		})
 	case "bun":
 		return runInstall([]installOption{
-			{"sh", []string{"sh", "-c", "curl -fsSL https://bun.sh/install | bash"}},
+			{"sh", []string{"sh", "-c", needUnzip + "curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash"}},
 		})
 	case "deno":
 		return runInstall([]installOption{
-			{"sh", []string{"sh", "-c", "curl -fsSL https://deno.land/install.sh | sh"}},
+			{"sh", []string{"sh", "-c", needUnzip + "curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh -s -- -y"}},
 		})
 	case "caddy":
 		return installCaddy()

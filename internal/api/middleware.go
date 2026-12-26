@@ -15,6 +15,23 @@ type contextKey string
 
 const userKey contextKey = "user"
 const tokenScopeKey contextKey = "tokenScope"
+const tokenNameKey contextKey = "tokenName"
+
+// deployTrigger records who asked for a deploy: a person in the dashboard,
+// or the API token a script or agent used.
+func deployTrigger(r *http.Request) string {
+	if name, ok := r.Context().Value(tokenNameKey).(string); ok {
+		return "token:" + name
+	}
+	return "manual"
+}
+
+func rollbackTrigger(r *http.Request) string {
+	if by := deployTrigger(r); by != "manual" {
+		return "rollback:" + by
+	}
+	return "rollback"
+}
 
 // isTokenAuth reports whether the request was authenticated with a scoped
 // API token rather than the admin JWT. Handlers use this to withhold
@@ -51,6 +68,7 @@ func DBAuthMiddleware(database *sql.DB) func(http.Handler) http.Handler {
 					return
 				}
 				ctx := context.WithValue(r.Context(), tokenScopeKey, t.Scope)
+				ctx = context.WithValue(ctx, tokenNameKey, t.Name)
 				next.ServeHTTP(w, r.WithContext(ctx))
 				return
 			}

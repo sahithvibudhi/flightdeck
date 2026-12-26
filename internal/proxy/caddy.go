@@ -3,14 +3,18 @@ package proxy
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
+	"syscall"
 	"time"
 )
 
 type Caddy struct {
+	mu      sync.Mutex // one start at a time
 	cmd     *exec.Cmd
 	dataDir string
 }
@@ -33,6 +37,9 @@ func (c *Caddy) IsRunning() bool {
 }
 
 func (c *Caddy) Start() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	if c.IsRunning() {
 		return nil
 	}
@@ -48,6 +55,8 @@ func (c *Caddy) Start() error {
 	}
 
 	c.cmd = exec.Command("caddy", "run", "--config", configPath)
+	// Its own process group, so Ctrl-C on flightdeck doesn't reach it.
+	c.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.cmd.Stdout = os.Stdout
 	c.cmd.Stderr = os.Stderr
 
@@ -55,12 +64,10 @@ func (c *Caddy) Start() error {
 		return fmt.Errorf("start caddy: %w", err)
 	}
 
-	go func() {
-		c.cmd.Wait()
-	}()
+	go c.cmd.Wait()
 
 	if err := c.waitReady(5 * time.Second); err != nil {
-		c.Stop()
+		c.cmd.Process.Kill()
 		return fmt.Errorf("caddy failed to become ready: %w", err)
 	}
 
@@ -85,10 +92,21 @@ func (c *Caddy) waitReady(timeout time.Duration) error {
 	return fmt.Errorf("timed out after %s", timeout)
 }
 
-func (c *Caddy) Stop() {
-	if c.cmd != nil && c.cmd.Process != nil {
-		c.cmd.Process.Signal(os.Interrupt)
-		c.cmd.Wait()
+/*
+Supervise restarts Caddy if it goes away and calls onRestart so routes
+can be registered again. There is deliberately no Stop: Caddy serves the
+apps' domains, so it outlives flightdeck just like the apps do, and the
+next start adopts it through the admin API.
+*/
+func (c *Caddy) Supervise(interval time.Duration, onRestart func()) {
+	for range time.Tick(interval) {
+		if c.IsRunning() {
+			continue
+		}
+		if err := c.Start(); err == nil {
+			log.Println("caddy was not running, started it again")
+			onRestart()
+		}
 	}
 }
 

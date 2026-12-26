@@ -13,15 +13,15 @@ Flightdeck is a control plane for indie developers who deploy to a VPS. Install 
 curl -sSL https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/scripts/install.sh | sudo bash
 ```
 
-Then open `http://your-server-ip:3000`, enter the setup code the installer printed, and create your admin account. That's the whole install.
+Open the link it prints, choose a password, and paste a Git repository. Flightdeck works out how to build and run it, and gives it a working address.
 
-![flightdeck demo: dashboard, live deploy with staged log, log filtering, rollback history, theme toggle](docs/screenshots/demo.gif)
+![flightdeck demo: set a password, paste a repository, watch it build, see it live, then fix a crash](docs/screenshots/demo.webp)
 
 ## Why flightdeck?
 
 Most deployment tools assume you're running Kubernetes, or Docker, or a managed platform that costs $20/month per app. Coolify, great as it is, wants 2 CPUs and 2 GB of RAM before your apps start, because the platform itself is a PHP app plus PostgreSQL plus Redis plus workers. If you're an indie hacker shipping a side project on a cheap VPS, the platform shouldn't be your biggest tenant.
 
-Flightdeck is one **17 MB static binary** that idles at about **15 MB of RAM**. Your 512 MB VPS stays yours.
+Flightdeck is one **single static binary** that idles at about **15 MB of RAM**. Caddy, the web server in front of your apps, adds roughly 30 to 45 MB. Your 512 MB VPS stays yours.
 
 **No Docker.** This is intentional. Docker adds memory overhead, image build times, and complexity that doesn't pay off when you're running a few apps on a small server. Flightdeck runs your code directly, the same way you'd run it if you SSH'd in and typed `node server.js`.
 
@@ -33,7 +33,7 @@ Flightdeck is one **17 MB static binary** that idles at about **15 MB of RAM**. 
 
 | | flightdeck | Coolify | Dokploy | Kamal | Piku |
 |---|---|---|---|---|---|
-| Platform footprint (idle) | **~15 MB RAM** | 500-700 MB RAM | ~350 MB RAM | none (CLI) | minimal |
+| Platform footprint (idle) | **~15 MB RAM**, plus ~30-45 MB for Caddy | 500-700 MB RAM | ~350 MB RAM | none (CLI) | minimal |
 | Requires Docker | **No** | Yes | Yes | Yes | No |
 | Web dashboard | **Yes** | Yes | Yes | No | No |
 | Install | 1 command + browser | 1 command | 1 command | Ruby gem + config | git hooks setup |
@@ -47,13 +47,15 @@ If you want 280+ one-click services, teams, and multi-server orchestration, use 
 
 ## What it does
 
-- **Works with your coding agent**: flightdeck is an MCP server, so Claude Code or Cursor can deploy, read logs, roll back, and debug for you. Connect it from Settings in one copy-paste ([docs](docs/MCP.md))
-- **Deploy apps** from GitHub, a zip upload, or a directory already on the server
-- **Push-to-deploy**: every app gets an HMAC-signed webhook URL; push to GitHub and it pulls, rebuilds, restarts
+- **Works with your coding agent**: flightdeck is an MCP server, so Claude Code or Cursor can put a repo online, check on the server, read logs, roll back, and debug for you. Connect it from the Agents page in one copy-paste ([docs](docs/MCP.md))
+- **Paste a repo and go**: flightdeck detects Node, Next.js, Vite, Python (Django, FastAPI, Flask), Go, Bun, Deno, and static sites, and fills in the build and start commands. Zip uploads and folders already on the server work too
+- **An address right away**: every app is served at `http://<app>.<server-ip>.sslip.io` before you touch DNS ([sslip.io](https://sslip.io) is a free public DNS service that turns the name into your IP)
+- **Push-to-deploy**: every app gets an HMAC-signed webhook URL; a push to the app's branch pulls, rebuilds, restarts
 - **Zero-downtime deploys**: set a health check path and deploys start the new process, wait for it to pass, switch traffic, then stop the old one
 - **Live deploy logs**: watch pull, build, health check, and traffic switch stream stage by stage while a deploy runs; every deployment keeps its full log
+- **Safe deploys**: the build runs while the old version keeps serving, and a failed build changes nothing
 - **One-click rollback** to any previous successful deployment
-- **Crash recovery**: processes that die are restarted with exponential backoff; persistent failures are marked crashed with the reason in the logs
+- **Crash recovery**: processes that die are restarted with exponential backoff. When one keeps crashing, the dashboard, the command line, and your agent all say what its log says, which variable is missing, and which version last worked
 - **Automatic SSL** via Caddy reverse proxy: add a domain and certificates just work
 - **Live logs** streamed to the dashboard over SSE, with filtering, follow/pause, and download
 - **Deployment history** showing what triggered each deploy, the commit, duration, and which one is serving right now
@@ -61,31 +63,45 @@ If you want 280+ one-click services, teams, and multi-server orchestration, use 
 - **Environment variables** per app, managed from the UI
 - **Build commands** like `npm install && npm run build` before start
 - **Process control**: start, stop, restart from the dashboard; stop reaches the whole process group
-- **Server monitoring**: CPU, memory, disk with sparkline trends, plus per-app CPU and memory
-- **Runtime management**: detect and install Node, Python, Go, Bun, Deno, Caddy, and git from Settings
+- **One look tells you**: whether everything is up, what isn't, and an hour of CPU and memory for the server and each app
+- **Runtime management**: detect and install Node, Python, Go, Bun, Deno, Caddy, and git from the Server page
 - **Survives itself**: flightdeck restarts and upgrades never touch your running apps
 
 ## Screenshots
 
-The dashboard, with every app's status, resource usage, and URL:
+Each app is a window onto its real page. The hills are the server's CPU over the last hour, with a dot for every deploy. A calm sky means nothing needs you:
 
-![dashboard](docs/screenshots/dashboard-dark.png)
+![home page with five apps](docs/screenshots/home.jpg)
 
-An app's page, with tabs for logs, deployments, and configuration:
+When visitors can't reach an app the sky turns red, and the page shows what the app's log says and how to fix it:
 
-![app detail with tabs and live metrics](docs/screenshots/app-detail-dark.png)
+![an app that is down because a variable is missing, with a field to set it](docs/screenshots/crash.jpg)
 
-Deploys stream their build output live, stage by stage:
+Paste a repository, and flightdeck reads it and fills in the rest:
 
-![live deploy log with stages](docs/screenshots/deploy-log-dark.png)
+![new app form with detected commands](docs/screenshots/new-app.jpg)
 
-Deploying is one form:
+An app's page:
 
-![deploy form](docs/screenshots/deploy-dark.png)
+![app page with its live site, memory, CPU, and deploys](docs/screenshots/app.jpg)
 
-There's a light theme too: follow the OS or pick one from the navbar:
+There is a light theme too:
 
-![dashboard in light mode](docs/screenshots/dashboard-light.png)
+![home page in the light theme](docs/screenshots/home-light.jpg)
+
+## Let your AI do it
+
+Paste this into Claude Code or any agent that can use a terminal:
+
+```text
+Install flightdeck on my server (ssh root@SERVER_IP) with
+curl -sSL https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/scripts/install.sh | bash
+Send me the setup link it prints and wait until I have chosen a password.
+Then run "flightdeck connect admin" on the server, run the command it prints
+here, and use it to put https://github.com/me/my-app online.
+```
+
+After that, plain requests work: "is everything OK on my server?", "deploy the api", "why is the blog down?". See [MCP](docs/MCP.md) for what an agent can do and how to limit it.
 
 ## Install
 
@@ -93,11 +109,11 @@ There's a light theme too: follow the OS or pick one from the navbar:
 curl -sSL https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/scripts/install.sh | sudo bash
 ```
 
-The installer downloads the binary for your architecture (amd64/arm64), verifies its checksum, installs git and Caddy, sets up a systemd service, and starts it. Finish setup in the browser at `http://your-server-ip:3000` with the setup code it prints (`sudo cat /var/flightdeck/setup-code` if you lose it). Missed dependencies can always be installed later from the Settings page.
+The installer downloads the binary for your architecture (amd64/arm64), verifies its checksum, installs git and Caddy, sets up a systemd service, and starts it. Finish setup in the browser with the link it prints (`sudo flightdeck setup-code` if you lose the code). Missed dependencies can always be installed later from the Server page.
 
 Prefer the terminal? Run `sudo flightdeck` interactively and the setup wizard runs there instead. Automating with cloud-init or Ansible? Set `FLIGHTDECK_ADMIN_USER` and `FLIGHTDECK_ADMIN_PASSWORD` in the service environment and setup is fully headless.
 
-**Requirements:** a Linux VPS (amd64 or arm64), ports 80/443 open for SSL, port 3000 for the dashboard (or put it behind a domain in Settings).
+**Requirements:** a Linux VPS (amd64 or arm64), ports 80/443 open for apps and SSL, port 3000 for the dashboard (or put it behind a domain on the Server page).
 
 ### Uninstall
 
@@ -105,19 +121,36 @@ Prefer the terminal? Run `sudo flightdeck` interactively and the setup wizard ru
 curl -sSL https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/scripts/uninstall.sh | sudo bash
 ```
 
-Your data in `/var/flightdeck` is kept unless you pass `--purge`, and running apps are not stopped.
+Your data in `/var/flightdeck` is kept unless you pass `--purge`, and running apps and Caddy are not stopped.
+
+## Command line
+
+Everything common works from the server's shell too, which also suits agents that only have SSH:
+
+```bash
+sudo flightdeck status           # what is running and what is wrong; exits 1 on problems (--json for scripts)
+sudo flightdeck deploy https://github.com/you/your-app
+sudo flightdeck deploy your-app  # pull, build, restart
+sudo flightdeck logs your-app
+sudo flightdeck connect          # print the command that connects a coding agent
+sudo flightdeck upgrade          # install the latest release, verify its checksum, restart; apps keep running
+flightdeck upgrade --check       # just report whether a newer release exists
+sudo flightdeck setup-code       # print the one-time code for browser setup
+sudo flightdeck reset-password   # locked out? set a new admin password
+flightdeck version
+```
+
+Domains, variables, and rollbacks are in the dashboard, the [API](docs/API.md), and [MCP](docs/MCP.md) for coding agents.
 
 ## Deploying an app
 
-Navigate to **Deploy**, pick a source tab:
+Press **New app** and paste a repository URL. Flightdeck reads the code, shows the commands it will use, and you press **Put it online**. If the repository is private, it asks for a GitHub token right there. If the server lacks the runtime, it installs it first.
 
-- **GitHub**: clone a repository (private repos work with a token from Settings)
-- **Upload Zip**: drag and drop a `.zip`
-- **Server Path**: run an app from a directory already on the server
+A `Procfile` with a `web:` line overrides the detected start command. Web apps must listen on the `PORT` environment variable.
 
-Fill in the app name and start command, optionally a build command, port, health check path, and environment variables. One click and you're watching the live deploy log.
+Set a health check path to switch versions with zero downtime. Without one, there is a short gap between stopping the old process and starting the new one; the build itself never causes downtime.
 
-To enable push-to-deploy, copy the webhook URL from the app page into your GitHub repo's webhook settings. Every push pulls, rebuilds, and restarts, with zero downtime if you set a health check.
+To deploy on every push, copy the webhook URL from the app's Settings tab into your GitHub repo's webhook settings.
 
 ## Docs
 
@@ -143,7 +176,7 @@ To enable push-to-deploy, copy the webhook URL from the app page into your GitHu
 
 ## Roadmap
 
-Postgres/Redis provisioning with scheduled backups, cron jobs, deploy notifications (Discord/Telegram), and an MCP server for agent-driven deploys are next. See [docs/ROADMAP.md](docs/ROADMAP.md) for the full plan.
+Postgres/Redis provisioning with scheduled backups and cron jobs are next. See [docs/ROADMAP.md](docs/ROADMAP.md) for the full plan.
 
 ## License
 

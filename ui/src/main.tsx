@@ -8,7 +8,8 @@ import Setup from './pages/Setup';
 import Apps from './pages/Apps';
 import Deploy from './pages/Deploy';
 import AppDetail from './pages/AppDetail';
-import Settings from './pages/Settings';
+import Agents from './pages/Agents';
+import Server from './pages/Server';
 import { initTheme } from './lib/theme';
 import './style.css';
 
@@ -24,7 +25,9 @@ createRoot(document.getElementById('root')!).render(
         <Route path="/" element={<ProtectedRoute><Apps /></ProtectedRoute>} />
         <Route path="/deploy" element={<ProtectedRoute><Deploy /></ProtectedRoute>} />
         <Route path="/apps/:id" element={<ProtectedRoute><AppDetail /></ProtectedRoute>} />
-        <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+        <Route path="/agents" element={<ProtectedRoute><Agents /></ProtectedRoute>} />
+        <Route path="/server" element={<ProtectedRoute><Server /></ProtectedRoute>} />
+        <Route path="/settings" element={<Navigate to="/server" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

@@ -55,12 +55,14 @@ func TestRollback_ResetsToRecordedCommit(t *testing.T) {
 	gitCmd(t, appDir, "add", ".")
 	gitCmd(t, appDir, "commit", "-m", "second")
 
-	app, err := dbpkg.InsertApp(db, "rollapp", "echo hi", "", "", 4000, filepath.Join(appDir, "app.log"),
+	app, err := dbpkg.InsertApp(db, "rollapp", "sleep 60", "", "", 4000, filepath.Join(appDir, "app.log"),
 		sql.NullString{String: "https://example.com/x.git", Valid: true},
 		sql.NullString{String: "main", Valid: true})
 	if err != nil {
 		t.Fatalf("insert app: %v", err)
 	}
+
+	t.Cleanup(func() { h.pm.StopApp(app.ID) })
 
 	depID, err := dbpkg.InsertDeployment(db, app.ID, "webhook")
 	if err != nil {

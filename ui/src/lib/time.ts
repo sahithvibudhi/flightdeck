@@ -11,19 +11,18 @@ export function parseTimestamp(raw: string): Date | null {
   return isNaN(d.getTime()) ? null : d;
 }
 
-// "just now", "4m ago", "2h ago", "3d ago", then a plain date.
+// "just now", "4 min ago", "2 hours ago", "yesterday", "3 days ago", then a date.
 export function relativeTime(raw: string): string {
   const d = parseTimestamp(raw);
   if (!d) return raw;
   const secs = Math.floor((Date.now() - d.getTime()) / 1000);
   if (secs < 45) return 'just now';
-  if (secs < 90) return '1m ago';
-  const mins = Math.floor(secs / 60);
-  if (mins < 60) return `${mins}m ago`;
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return `${mins} min ago`;
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
   const days = Math.floor(hours / 24);
-  if (days < 14) return `${days}d ago`;
+  if (days < 14) return days === 1 ? 'yesterday' : `${days} days ago`;
   return d.toLocaleDateString();
 }
 

@@ -4,9 +4,11 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -24,6 +26,8 @@ type deploymentResponse struct {
 	CommitMsg   string  `json:"commit_msg"`
 	StartedAt   string  `json:"started_at"`
 	FinishedAt  *string `json:"finished_at"`
+	// Live marks the deployment whose code the app runs.
+	Live bool `json:"live,omitempty"`
 }
 
 /*
@@ -82,8 +86,11 @@ func (h *AppsHandler) executeDeploy(app *db.App, depID, resetSHA string) {
 	// Everything the pipeline prints is watchable live and stored with
 	// the deployment afterwards.
 	logBuf := h.deployLogs.start(depID)
-	finishLog := func() {
+	// The outcome is stored before the stream closes: watchers read it
+	// the moment they see the end.
+	finish := func(status, detail string) {
 		db.SetDeploymentLog(h.database, depID, logBuf.text())
+		db.FinishDeployment(h.database, depID, status, detail)
 		h.deployLogs.finish(depID)
 	}
 
@@ -97,8 +104,7 @@ func (h *AppsHandler) executeDeploy(app *db.App, depID, resetSHA string) {
 
 	failed := func(msg string) {
 		fmt.Fprintf(logBuf, "=== Deploy failed: %s ===\n", msg)
-		finishLog()
-		db.FinishDeployment(h.database, depID, "failed", msg)
+		finish("failed", msg)
 		notify.Go(h.database, "Deploy failed: "+app.Name, strings.TrimSpace(commitLine+"\n"+msg))
 	}
 
@@ -112,8 +118,8 @@ func (h *AppsHandler) executeDeploy(app *db.App, depID, resetSHA string) {
 		}
 		recordCommit()
 	case app.RepoURL.Valid:
-		fmt.Fprintf(logBuf, "=== Pulling %s ===\n", app.RepoURL.String)
-		out, err := git.Pull(h.appDir(app), h.gitToken())
+		fmt.Fprintf(logBuf, "=== Pulling %s (%s) ===\n", app.RepoURL.String, app.Branch.String)
+		out, err := git.Update(h.appDir(app), app.RepoURL.String, app.Branch.String, h.gitToken())
 		if err != nil {
 			failed(err.Error())
 			h.finishAndRunPending(app.ID)
@@ -127,14 +133,13 @@ func (h *AppsHandler) executeDeploy(app *db.App, depID, resetSHA string) {
 	}
 
 	if err := h.pm.DeployRestart(app, logBuf); err != nil {
-		failed(strings.TrimSpace(detail + "\n" + err.Error()))
+		failed(err.Error())
 		h.finishAndRunPending(app.ID)
 		return
 	}
 
 	fmt.Fprintln(logBuf, "=== Deploy complete ===")
-	finishLog()
-	db.FinishDeployment(h.database, depID, "success", detail)
+	finish("success", detail)
 	notify.Go(h.database, "Deploy succeeded: "+app.Name, strings.TrimSpace(commitLine))
 	h.finishAndRunPending(app.ID)
 }
@@ -168,7 +173,7 @@ func (h *AppsHandler) DeployNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	depID, queued, err := h.runDeploy(app, "manual")
+	depID, queued, err := h.runDeploy(app, deployTrigger(r))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to record deployment"})
 		return
@@ -195,20 +200,49 @@ func (h *AppsHandler) ListDeployments(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := make([]deploymentResponse, 0, len(deps))
-	for _, d := range deps {
-		item := deploymentResponse{
-			ID:          d.ID,
-			TriggeredBy: d.TriggeredBy,
-			Status:      d.Status,
-			Detail:      d.Detail,
-			CommitSHA:   d.CommitSHA,
-			CommitMsg:   d.CommitMsg,
-			StartedAt:   d.StartedAt,
+	live := app.RunningDeployment
+	for i := range deps {
+		if live == "" && deps[i].Status == "success" {
+			live = deps[i].ID
 		}
-		if d.FinishedAt.Valid {
-			item.FinishedAt = &d.FinishedAt.String
-		}
+		item := toDeploymentResponse(&deps[i])
+		item.Live = deps[i].ID == live
 		resp = append(resp, item)
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func toDeploymentResponse(d *db.Deployment) deploymentResponse {
+	item := deploymentResponse{
+		ID:          d.ID,
+		TriggeredBy: d.TriggeredBy,
+		Status:      d.Status,
+		Detail:      d.Detail,
+		CommitSHA:   d.CommitSHA,
+		CommitMsg:   d.CommitMsg,
+		StartedAt:   d.StartedAt,
+	}
+	if d.FinishedAt.Valid {
+		item.FinishedAt = &d.FinishedAt.String
+	}
+	return item
+}
+
+// RecentDeployments lists the newest deployments across all apps.
+func (h *AppsHandler) RecentDeployments(w http.ResponseWriter, r *http.Request) {
+	deps, err := db.ListRecentDeployments(h.database, 20)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to list deployments"})
+		return
+	}
+	type recent struct {
+		deploymentResponse
+		AppID   string `json:"app_id"`
+		AppName string `json:"app_name"`
+	}
+	resp := make([]recent, 0, len(deps))
+	for i := range deps {
+		resp = append(resp, recent{toDeploymentResponse(&deps[i].Deployment), deps[i].AppID, deps[i].AppName})
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -217,7 +251,7 @@ func (h *AppsHandler) ListDeployments(w http.ResponseWriter, r *http.Request) {
 Rollback re-deploys a previous successful deployment by resetting the
 working tree to its recorded commit, then running the normal restart
 pipeline (zero-downtime when the app has a health check). A later pull
-or push-to-deploy fast-forwards back to the branch tip.
+or push-to-deploy returns back to the branch tip.
 */
 func (h *AppsHandler) Rollback(w http.ResponseWriter, r *http.Request) {
 	app, err := db.GetApp(h.database, chi.URLParam(r, "id"))
@@ -254,7 +288,7 @@ func (h *AppsHandler) Rollback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	newDepID, _, err := h.startDeploy(app, "rollback", target.CommitSHA)
+	newDepID, _, err := h.startDeploy(app, rollbackTrigger(r), target.CommitSHA)
 	if err == errDeployInProgress {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
@@ -297,6 +331,11 @@ func (h *AppsHandler) Webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if reason := skipWebhook(r, body, app); reason != "" {
+		writeJSON(w, http.StatusOK, map[string]string{"message": reason})
+		return
+	}
+
 	depID, queued, err := h.runDeploy(app, "webhook")
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to record deployment"})
@@ -321,4 +360,35 @@ func webhookAuthorized(r *http.Request, secret string, body []byte) bool {
 		return hmac.Equal([]byte(q), []byte(secret))
 	}
 	return false
+}
+
+/*
+skipWebhook returns why a delivery should not deploy, or "" when it
+should. Git hosts send more than pushes to the app's branch: a ping when
+the webhook is created, other events, other branches, tags. A call with
+no event or ref (curl, CI) always deploys.
+*/
+func skipWebhook(r *http.Request, body []byte, app *db.App) string {
+	if event := r.Header.Get("X-GitHub-Event"); event != "" && event != "push" {
+		return "ignored: " + event + " event"
+	}
+
+	// GitHub's default content type wraps the JSON in a form field.
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+		if form, err := url.ParseQuery(string(body)); err == nil {
+			body = []byte(form.Get("payload"))
+		}
+	}
+	var push struct {
+		Ref     string `json:"ref"`
+		Deleted bool   `json:"deleted"`
+	}
+	json.Unmarshal(body, &push)
+	if push.Deleted {
+		return "ignored: branch deleted"
+	}
+	if push.Ref != "" && app.Branch.Valid && push.Ref != "refs/heads/"+app.Branch.String {
+		return "ignored: push to " + push.Ref + ", this app deploys " + app.Branch.String
+	}
+	return ""
 }
