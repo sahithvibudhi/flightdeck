@@ -25,13 +25,6 @@ Flightdeck's north star: **everything an indie dev needs to run a few apps on on
 3. **Preview environments** — deploy a branch as `<app>-preview` on an auto-assigned port + subdomain from a PR webhook; delete on merge/close.
 4. **Run as non-root** — dedicated `flightdeck` user with `CAP_NET_BIND_SERVICE` for Caddy, opt-in per-app users for isolation. Needs design for runtime installs.
 
-## Marketing next steps
-
-- A 30–60s GIF of install → deploy → push-to-deploy for the README hero
-- "flightdeck vs Coolify vs Dokploy" honest comparison post (SEO: this is the highest-traffic query family in the niche)
-- Show HN / r/selfhosted launch once Postgres provisioning ships (the most-asked question will be "does it do databases?")
-- Measure and publish idle RAM/CPU on a real $5 VPS alongside Coolify/Dokploy on the same box
-
 ## Explicitly not planned
 
 - Docker as a deployment target (use Dokploy/Coolify)
