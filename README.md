@@ -55,7 +55,7 @@ If you want 280+ one-click services, teams, and multi-server orchestration, use 
 - **Live deploy logs**: watch pull, build, health check, and traffic switch stream stage by stage while a deploy runs; every deployment keeps its full log
 - **Safe deploys**: the build runs while the old version keeps serving, and a failed build changes nothing
 - **One-click rollback** to any previous successful deployment
-- **Crash recovery**: processes that die are restarted with exponential backoff; persistent failures are marked crashed with the reason in the logs
+- **Crash recovery**: processes that die are restarted with exponential backoff. When one keeps crashing, the dashboard, the command line, and your agent all say what its log says, which variable is missing, and which version last worked
 - **Automatic SSL** via Caddy reverse proxy: add a domain and certificates just work
 - **Live logs** streamed to the dashboard over SSE, with filtering, follow/pause, and download
 - **Deployment history** showing what triggered each deploy, the commit, duration, and which one is serving right now
@@ -63,7 +63,7 @@ If you want 280+ one-click services, teams, and multi-server orchestration, use 
 - **Environment variables** per app, managed from the UI
 - **Build commands** like `npm install && npm run build` before start
 - **Process control**: start, stop, restart from the dashboard; stop reaches the whole process group
-- **Server monitoring**: one line that says whether everything is running and names what isn't, plus CPU, memory, and disk
+- **One look tells you**: whether everything is up, what isn't, and an hour of CPU and memory for the server and each app
 - **Runtime management**: detect and install Node, Python, Go, Bun, Deno, Caddy, and git from the Server page
 - **Survives itself**: flightdeck restarts and upgrades never touch your running apps
 
@@ -144,13 +144,13 @@ Domains, variables, and rollbacks are in the dashboard, the [API](docs/API.md), 
 
 ## Deploying an app
 
-Press **New app** and paste a repository URL. Flightdeck reads the code, shows the commands it will use, and you press Deploy. If the repository is private, it asks for a GitHub token right there. If the server lacks the runtime, it installs it first.
+Press **New app** and paste a repository URL. Flightdeck reads the code, shows the commands it will use, and you press **Put it online**. If the repository is private, it asks for a GitHub token right there. If the server lacks the runtime, it installs it first.
 
 A `Procfile` with a `web:` line overrides the detected start command. Web apps must listen on the `PORT` environment variable.
 
 Set a health check path to switch versions with zero downtime. Without one, there is a short gap between stopping the old process and starting the new one; the build itself never causes downtime.
 
-To deploy on every push, copy the webhook URL from the app's Configuration tab into your GitHub repo's webhook settings.
+To deploy on every push, copy the webhook URL from the app's Settings tab into your GitHub repo's webhook settings.
 
 ## Docs
 

@@ -21,7 +21,7 @@ What flightdeck does to protect you:
 
 What you should do:
 
-- Put the dashboard behind a domain (Settings → panel domain) so it's served over HTTPS by Caddy, or firewall port 3000
+- Put the dashboard behind a domain (Server page, under Dashboard address) so it's served over HTTPS by Caddy, or firewall port 3000
 - Use a strong admin password; rotate your GitHub token if it may have leaked
 - Keep flightdeck updated
 

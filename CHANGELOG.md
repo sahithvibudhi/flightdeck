@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-**Upgrading from 0.1.0:** run the install script again once instead of `flightdeck upgrade`. It updates the systemd unit, and without that the apps-stay-up fix below does not apply. Your data is kept.
+**Upgrading from 0.2.0 or older:** run the install script again once instead of `flightdeck upgrade`. It updates the systemd unit, and without that the apps-stay-up fix below does not apply. Your data is kept.
 
 ### Added
 - Paste a repository, folder, or zip and flightdeck suggests the build and start commands (`POST /api/detect`). It also finds the default branch, asks for a GitHub token when a repository is private, and installs a missing runtime.
