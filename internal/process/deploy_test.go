@@ -119,3 +119,23 @@ func TestDeploy_StatusStaysRunning(t *testing.T) {
 		}
 	}
 }
+
+// After flightdeck restarts it no longer owns its apps' processes, only
+// their PIDs. Stopping one must still be quick, or a deploy means downtime.
+func TestDeploy_AdoptedProcessStopsQuickly(t *testing.T) {
+	m, database, app := setupDeploy(t, "exec sleep 60", "")
+	if err := m.StartApp(app); err != nil {
+		t.Fatal(err)
+	}
+	m2 := NewManager(database, t.TempDir())
+	if err := m2.RestoreRunning(); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if err := m2.StopApp(app.ID); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("stopping an adopted process took %s", d)
+	}
+}

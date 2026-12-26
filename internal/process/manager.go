@@ -282,7 +282,7 @@ func stopProc(p *proc) {
 		// cmd.Wait, so give it a moment to observe the kill.
 		select {
 		case <-p.done:
-		case <-time.After(2 * adoptedPollInterval):
+		case <-time.After(time.Second):
 		}
 	}
 }
@@ -487,7 +487,10 @@ func (m *Manager) IsRunning(appID string) bool {
 	return ok
 }
 
-const adoptedPollInterval = 3 * time.Second
+// How often an adopted process is checked for exit. A stop waits for the
+// next check, so a long interval would be downtime during a deploy. The
+// check is a single cheap syscall.
+const adoptedPollInterval = 100 * time.Millisecond
 
 func (m *Manager) RestoreRunning() error {
 	apps, err := db.ListApps(m.database)

@@ -27,7 +27,7 @@ func InstallRuntime(name string) (string, error) {
 		})
 	case "go":
 		return runInstall([]installOption{
-			{"sh", []string{"sh", "-c", "V=$(curl -fsSL 'https://go.dev/VERSION?m=text' | head -n1) && [ -n \"$V\" ] && rm -rf /usr/local/go && curl -fsSL \"https://go.dev/dl/$V.linux-" + runtime.GOARCH + ".tar.gz\" | tar -C /usr/local -xzf - && ln -sf /usr/local/go/bin/go /usr/local/bin/go"}},
+			{"sh", []string{"sh", "-c", "V=$(curl -fsSL 'https://go.dev/VERSION?m=text' | head -n1) && [ -n \"$V\" ] && T=$(mktemp -d) && curl -fsSL \"https://go.dev/dl/$V.linux-" + runtime.GOARCH + ".tar.gz\" -o $T/go.tgz && tar -C $T -xzf $T/go.tgz && rm -rf /usr/local/go && mv $T/go /usr/local/go && rm -rf $T && ln -sf /usr/local/go/bin/go /usr/local/bin/go"}},
 		})
 	case "docker":
 		return runInstall([]installOption{
