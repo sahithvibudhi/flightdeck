@@ -8,14 +8,13 @@ import LogViewer from './LogViewer';
 interface DeployHistoryProps {
   app: App;
   deployments: Deployment[];
-  liveId?: string;
   // The current version keeps crashing.
   down: boolean;
   busy: boolean;
   onRollback: (d: Deployment) => void;
 }
 
-export default function DeployHistory({ app, deployments, liveId, down, busy, onRollback }: DeployHistoryProps) {
+export default function DeployHistory({ app, deployments, down, busy, onRollback }: DeployHistoryProps) {
   const [open, setOpen] = useState<string | null>(null);
   const [lines, setLines] = useState<string[]>([]);
 
@@ -37,8 +36,7 @@ export default function DeployHistory({ app, deployments, liveId, down, busy, on
   return (
     <ul className="rows history">
       {deployments.map(d => {
-        const live = d.id === liveId;
-        const goBack = !live && d.status === 'success' && !!d.commit_sha && !!app.repo_url;
+        const goBack = !d.live && d.status === 'success' && !!d.commit_sha && !!app.repo_url;
         return (
           <li key={d.id}>
             <div className="history-row">
@@ -51,8 +49,8 @@ export default function DeployHistory({ app, deployments, liveId, down, busy, on
               <span className="dim num">{duration(d.started_at, d.finished_at)}</span>
               <span className="history-end">
                 {d.status === 'running' ? <span className="busy">Deploying</span>
-                  : d.status === 'failed' ? <span className="bad">Failed</span>
-                    : live ? <span className={down ? 'bad' : 'ok'}>{down ? 'Crashing' : app.status === 'running' ? 'Live' : 'Current'}</span>
+                  : d.live ? <span className={down ? 'bad' : 'ok'}>{down ? 'Crashing' : app.status === 'running' ? 'Live' : 'Current'}</span>
+                    : d.status === 'failed' ? <span className="bad">Failed</span>
                       : goBack ? <button className="btn btn-small" onClick={() => onRollback(d)} disabled={busy}>Go back to this</button>
                         : <span className="dim">Replaced</span>}
               </span>

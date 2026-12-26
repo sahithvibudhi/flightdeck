@@ -26,6 +26,13 @@ func deployTrigger(r *http.Request) string {
 	return "manual"
 }
 
+func rollbackTrigger(r *http.Request) string {
+	if by := deployTrigger(r); by != "manual" {
+		return "rollback:" + by
+	}
+	return "rollback"
+}
+
 // isTokenAuth reports whether the request was authenticated with a scoped
 // API token rather than the admin JWT. Handlers use this to withhold
 // secrets (like webhook secrets) from token-authenticated responses.

@@ -13,6 +13,7 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n ==
 export function deployedBy(trigger: string): string {
   if (trigger === 'webhook') return 'Git push';
   if (trigger === 'rollback') return 'You, going back';
+  if (trigger.startsWith('rollback:token:')) return `${trigger.slice(15)}, going back`;
   if (trigger.startsWith('token:')) return trigger.slice(6);
   return 'You';
 }

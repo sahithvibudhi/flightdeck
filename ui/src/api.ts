@@ -162,6 +162,8 @@ export interface Deployment {
   commit_msg: string;
   started_at: string;
   finished_at: string | null;
+  // The version the app runs now.
+  live?: boolean;
 }
 
 export const listDeployments = (id: string) =>

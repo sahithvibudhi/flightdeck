@@ -51,7 +51,8 @@ actually listens on its assigned port, and the UI warns when it doesn't.
 `cpu_percent` is measured over the last few seconds, as a share of one core.
 
 A deployment's `triggered_by` is `manual`, `webhook`, `rollback`, or
-`token:<name>` when an API token started it.
+`token:<name>` when an API token started it (`rollback:token:<name>` for a
+rollback). `live` marks the deployment whose code the app runs.
 
 ## Push-to-deploy
 

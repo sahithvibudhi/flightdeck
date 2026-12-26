@@ -73,6 +73,7 @@ var migrations = []string{
 		last_used  DATETIME
 	)`,
 	`ALTER TABLE deployments ADD COLUMN log TEXT DEFAULT ''`,
+	`ALTER TABLE apps ADD COLUMN running_deployment TEXT NOT NULL DEFAULT ''`,
 }
 
 func Open(path string) (*sql.DB, error) {

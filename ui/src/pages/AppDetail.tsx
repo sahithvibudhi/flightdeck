@@ -235,19 +235,19 @@ export default function AppDetail() {
   const problem = status?.problems.find(p => p.app === app.name);
   const down = !deploying && !!problem?.down;
   const uploaded = !app.repo_url && !app.work_dir;
-  const good = deployments.filter(d => d.status === 'success');
-  const live = good[0];
+  const live = deployments.find(d => d.live);
+  const worked = deployments.some(d => d.status === 'success');
   const lastTook = live ? duration(live.started_at, live.finished_at) : '';
   const launching = tab === 'overview' && deployPanel;
   // The sun is up when a deploy lands, whatever the hour. An app that never
   // worked is still being set up; a red sky is for something people used.
-  const mood: Mood = deploying ? 'dawn' : launching && deployPanel.status === 'success' && !down ? 'day' : down ? (live ? 'storm' : 'dawn') : calmMood();
+  const mood: Mood = deploying ? 'dawn' : launching && deployPanel.status === 'success' && !down ? 'day' : down ? (worked ? 'storm' : 'dawn') : calmMood();
 
   const marks: HillMark[] = deployments.map(d => ({
     id: d.id,
     at: parseTimestamp(d.started_at)?.getTime() ?? 0,
-    label: d.status === 'failed' ? 'Deploy failed' : d.status === 'running' ? 'Deploying' : d.commit_msg ? clip(d.commit_msg) : 'Deployed',
-    tone: d.status === 'failed' || (down && d.id === live?.id) ? 'bad' : d.status === 'running' ? 'busy' : 'ok',
+    label: d.status === 'failed' && !d.live ? 'Deploy failed' : d.status === 'running' ? 'Deploying' : d.commit_msg ? clip(d.commit_msg) : 'Deployed',
+    tone: (d.live ? down : d.status === 'failed') ? 'bad' : d.status === 'running' ? 'busy' : 'ok',
   }));
 
   const deployButton = uploaded ? (
@@ -388,8 +388,8 @@ export default function AppDetail() {
                   <li key={d.id} className="mini-deploy">
                     {d.commit_sha && <span className="mono dim">{d.commit_sha.slice(0, 7)}</span>}
                     <span className="mini-deploy-msg">{d.commit_msg || 'Deployed'}</span>
-                    <span className={d.status === 'failed' || (down && d.id === live?.id) ? 'bad' : d.id === live?.id && app.status === 'running' ? 'ok' : 'dim'} title={exactTime(d.started_at)}>
-                      {d.status === 'failed' ? 'Failed' : d.id === live?.id && down ? 'Crashing' : d.id === live?.id && app.status === 'running' ? 'Live' : relativeTime(d.started_at)}
+                    <span className={(d.live ? down : d.status === 'failed') ? 'bad' : d.live && app.status === 'running' ? 'ok' : 'dim'} title={exactTime(d.started_at)}>
+                      {d.live && down ? 'Crashing' : d.live && app.status === 'running' ? 'Live' : d.status === 'failed' ? 'Failed' : relativeTime(d.started_at)}
                     </span>
                   </li>
                 ))}
@@ -428,7 +428,7 @@ export default function AppDetail() {
       )}
 
       {tab === 'deployments' && (
-        <DeployHistory app={app} deployments={deployments} liveId={live?.id} down={down} busy={deploying} onRollback={setRollbackTarget} />
+        <DeployHistory app={app} deployments={deployments} down={down} busy={deploying} onRollback={setRollbackTarget} />
       )}
 
       {tab === 'configuration' && (

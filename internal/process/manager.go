@@ -141,6 +141,7 @@ func (m *Manager) startApp(app *db.App) error {
 		}
 	}
 
+	db.SetRunningDeployment(m.database, app.ID)
 	pid := sql.NullInt64{Int64: int64(p.pid), Valid: true}
 	if err := db.UpdateAppStatus(m.database, app.ID, "running", pid); err != nil {
 		return fmt.Errorf("update status: %w", err)
@@ -456,6 +457,7 @@ func (m *Manager) zeroDowntimeRestart(app *db.App, deployLog io.Writer) error {
 		stopProc(old)
 	}
 
+	db.SetRunningDeployment(m.database, app.ID)
 	pid := sql.NullInt64{Int64: int64(p.cmd.Process.Pid), Valid: true}
 	return db.UpdateAppStatus(m.database, app.ID, "running", pid)
 }
@@ -591,6 +593,16 @@ func (m *Manager) watchProcess(appID string, p *proc) {
 	if current {
 		delete(m.procs, appID)
 	}
+	// Counted together with the removal, so nobody sees an app that is
+	// neither running nor crashing.
+	attempt := 0
+	if current && !expected {
+		if time.Since(p.startedAt) > stableUptime {
+			m.restarts[appID] = 0
+		}
+		attempt = m.restarts[appID]
+		m.restarts[appID] = attempt + 1
+	}
 	m.mu.Unlock()
 
 	// Nothing to do when a deploy replaced this process, or StopApp ended
@@ -600,18 +612,11 @@ func (m *Manager) watchProcess(appID string, p *proc) {
 		return
 	}
 
-	m.handleCrash(appID, p)
+	m.handleCrash(appID, attempt)
 }
 
-func (m *Manager) handleCrash(appID string, p *proc) {
-	m.mu.Lock()
-	if time.Since(p.startedAt) > stableUptime {
-		m.restarts[appID] = 0
-	}
-	attempt := m.restarts[appID]
-	m.restarts[appID] = attempt + 1
-	m.mu.Unlock()
-
+// handleCrash restarts an app that crashed attempt times in a row before.
+func (m *Manager) handleCrash(appID string, attempt int) {
 	if attempt >= maxRestarts {
 		db.UpdateAppStatus(m.database, appID, "crashed", sql.NullInt64{})
 		m.appendAppLog(appID, fmt.Sprintf("=== Still crashing after %d restart attempts, giving up. Fix the app and press Start. ===", maxRestarts))

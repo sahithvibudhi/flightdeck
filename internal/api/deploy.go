@@ -26,6 +26,8 @@ type deploymentResponse struct {
 	CommitMsg   string  `json:"commit_msg"`
 	StartedAt   string  `json:"started_at"`
 	FinishedAt  *string `json:"finished_at"`
+	// Live marks the deployment whose code the app runs.
+	Live bool `json:"live,omitempty"`
 }
 
 /*
@@ -198,8 +200,14 @@ func (h *AppsHandler) ListDeployments(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := make([]deploymentResponse, 0, len(deps))
+	live := app.RunningDeployment
 	for i := range deps {
-		resp = append(resp, toDeploymentResponse(&deps[i]))
+		if live == "" && deps[i].Status == "success" {
+			live = deps[i].ID
+		}
+		item := toDeploymentResponse(&deps[i])
+		item.Live = deps[i].ID == live
+		resp = append(resp, item)
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -280,7 +288,7 @@ func (h *AppsHandler) Rollback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	newDepID, _, err := h.startDeploy(app, "rollback", target.CommitSHA)
+	newDepID, _, err := h.startDeploy(app, rollbackTrigger(r), target.CommitSHA)
 	if err == errDeployInProgress {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return

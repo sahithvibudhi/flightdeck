@@ -2,12 +2,14 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	dbpkg "github.com/sahithvibudhi/flightdeck/internal/db"
 	"github.com/sahithvibudhi/flightdeck/internal/system"
@@ -131,5 +133,114 @@ func TestDeployTriggerNamesTheToken(t *testing.T) {
 	r = r.WithContext(context.WithValue(r.Context(), tokenNameKey, "claude"))
 	if got := deployTrigger(r); got != "token:claude" {
 		t.Errorf("token: got %q", got)
+	}
+}
+
+// A deploy whose code needs a variable fails. Once the variable is set and
+// the app restarted, that code is live and there is nothing left to report.
+func TestFixingAFailedDeployWithARestart(t *testing.T) {
+	h, db := setupAppsHandler(t)
+	if err := system.InitMetricsTable(db); err != nil {
+		t.Fatal(err)
+	}
+	h.pm.ListenTimeout = 300 * time.Millisecond
+
+	repo := t.TempDir()
+	commit := func(script, msg string) {
+		os.WriteFile(filepath.Join(repo, "run.sh"), []byte(script), 0644)
+		gitCmd(t, repo, "add", ".")
+		gitCmd(t, repo, "commit", "-m", msg)
+	}
+	gitCmd(t, repo, "init", "-b", "main")
+	commit("exec sleep 60", "v1")
+	gitCmd(t, repo, "clone", repo, filepath.Join(h.dataDir, "apps", "web"))
+	app, err := dbpkg.InsertApp(db, "web", "sh run.sh", "", "", 45901, filepath.Join(t.TempDir(), "web.log"),
+		sql.NullString{String: "file://" + repo, Valid: true}, sql.NullString{String: "main", Valid: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { h.pm.StopApp(app.ID) })
+
+	deploy := func() string {
+		t.Helper()
+		if _, _, err := h.runDeploy(app, "manual"); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 200; i++ {
+			time.Sleep(50 * time.Millisecond)
+			if d, _ := dbpkg.LatestDeployment(db, app.ID); d != nil && d.Status != "running" {
+				return d.Status
+			}
+		}
+		t.Fatal("the deploy never finished")
+		return ""
+	}
+	liveMsg := func() string {
+		rr := httptest.NewRecorder()
+		h.ListDeployments(rr, withURLParam(httptest.NewRequest("GET", "/", nil), "id", app.ID))
+		var deps []deploymentResponse
+		json.Unmarshal(rr.Body.Bytes(), &deps)
+		for _, d := range deps {
+			if d.Live {
+				return d.CommitMsg
+			}
+		}
+		return ""
+	}
+	problems := func() (out []Problem) {
+		rr := httptest.NewRecorder()
+		h.Status(rr, httptest.NewRequest("GET", "/api/status", nil))
+		var st Status
+		json.Unmarshal(rr.Body.Bytes(), &st)
+		for _, p := range st.Problems {
+			if p.App == "web" {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+
+	if got := deploy(); got != "success" || liveMsg() != "v1" {
+		t.Fatalf("v1: %s, live %q", got, liveMsg())
+	}
+	commit(`[ -n "$FOO_KEY" ] || { echo "Error: FOO_KEY is not set"; exit 1; }; exec sleep 60`, "v2")
+	if got := deploy(); got != "failed" || liveMsg() != "v2" {
+		t.Fatalf("v2: %s, live %q", got, liveMsg())
+	}
+	if p := problems(); len(p) != 1 || p[0].MissingEnv != "FOO_KEY" {
+		t.Fatalf("expected a missing FOO_KEY, got %+v", p)
+	}
+
+	dbpkg.ReplaceEnvs(db, app.ID, []dbpkg.Env{{Key: "FOO_KEY", Value: "x"}})
+	if err := h.pm.RestartApp(app); err != nil {
+		t.Fatal(err)
+	}
+	if p := problems(); len(p) != 0 {
+		t.Errorf("expected no problems after the fix, got %+v", p)
+	}
+	if liveMsg() != "v2" {
+		t.Errorf("v2 is what runs, but %q is shown as live", liveMsg())
+	}
+
+	// A build that fails leaves v2 serving, and that is still worth saying.
+	db.Exec(`UPDATE apps SET build_cmd = 'exit 1' WHERE id = ?`, app.ID)
+	app.BuildCmd = "exit 1"
+	commit("exec sleep 60", "v3")
+	if got := deploy(); got != "failed" || liveMsg() != "v2" {
+		t.Errorf("v3: %s, live %q", got, liveMsg())
+	}
+	if p := problems(); len(p) != 1 || p[0].Down {
+		t.Errorf("expected only a note about the failed deploy, got %+v", p)
+	}
+}
+
+func TestRollbackTrigger(t *testing.T) {
+	r := httptest.NewRequest("POST", "/", nil)
+	if got := rollbackTrigger(r); got != "rollback" {
+		t.Errorf("got %q", got)
+	}
+	r = r.WithContext(context.WithValue(r.Context(), tokenNameKey, "ci"))
+	if got := rollbackTrigger(r); got != "rollback:token:ci" {
+		t.Errorf("got %q", got)
 	}
 }

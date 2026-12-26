@@ -95,6 +95,8 @@ func (h *AppsHandler) Status(w http.ResponseWriter, r *http.Request) {
 		case a.Status == "restarting", h.pm.CrashLooping(a.ID):
 			problem(a.Name, "crashed and is restarting")
 			h.explainCrash(&st.Problems[len(st.Problems)-1], &apps[i])
+		case a.LastDeployStatus == "failed" && a.Status == "running" && a.lastDeployRunning:
+			// The deploy failed, but its code was fixed since and is what runs.
 		case a.LastDeployStatus == "failed" && a.Status == "running":
 			problem(a.Name, "is up, but its last deploy failed")
 		case a.LastDeployStatus == "failed":

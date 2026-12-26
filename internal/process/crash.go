@@ -8,14 +8,14 @@ import (
 	"time"
 )
 
-// CrashLooping reports whether an app is up only because it was just
-// restarted after a crash. Its status flips between running and
-// restarting, which on its own looks healthy half the time.
+// CrashLooping reports whether an app has just crashed, or is up only
+// because it was just restarted after a crash. Its status flips between
+// running and restarting, which on its own looks healthy half the time.
 func (m *Manager) CrashLooping(appID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p := m.procs[appID]
-	return p != nil && m.restarts[appID] > 0 && time.Since(p.startedAt) < stableUptime
+	return m.restarts[appID] > 0 && (p == nil || time.Since(p.startedAt) < stableUptime)
 }
 
 var (

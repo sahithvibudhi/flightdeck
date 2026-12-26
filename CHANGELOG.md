@@ -27,6 +27,7 @@
 - flightdeck no longer writes a `.env` file into the app's directory. Variables are passed to the process. Apps that read `.env` themselves should use the environment.
 
 ### Fixed
+- An app fixed by setting a variable after a failed deploy kept showing as failed, with the wrong version marked live.
 - An app's CPU was its average since it started, not what it uses now.
 - Stopping, crashing, or upgrading flightdeck under systemd killed every app and Caddy.
 - A deploy from a server folder overwrote the folder's own `.env`.
