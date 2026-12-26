@@ -13,17 +13,21 @@
 - Upload a new version of a zip app.
 - `flightdeck status`, `deploy`, `logs`, and `connect` on the command line.
 - Agents can put a repo online with one `create_app` call, and ask `check_health` what is wrong. `update_app` fixes a wrong command.
+- When an app crashes, the dashboard, `check_health`, and `flightdeck status` say what its log says, which variable is missing, and which version last worked.
+- An hour of CPU and memory history for each app.
+- Deploys started by an API token carry the token's name.
 - `flightdeck upgrade`, `setup-code`, `reset-password`, and `version`.
 
 ### Changed
-- The dashboard opens with whether everything is running and names what isn't, instead of four boxes of numbers.
+- New dashboard. Each app is a window onto its real page, the horizon is the server's last hour, and the sky turns red when visitors can't reach an app.
 - MCP `create_app` now also deploys; `start_command` is optional.
-- Setup asks for a password only. Settings is split into tabs.
+- Setup asks for a password only. Settings is now two pages, Agents and Server.
 - Deploys build before stopping the old process. A deploy fails if the app exits right after starting.
 - Webhooks deploy only for pushes to the app's branch.
 - flightdeck no longer writes a `.env` file into the app's directory. Variables are passed to the process. Apps that read `.env` themselves should use the environment.
 
 ### Fixed
+- An app's CPU was its average since it started, not what it uses now.
 - Stopping, crashing, or upgrading flightdeck under systemd killed every app and Caddy.
 - A deploy from a server folder overwrote the folder's own `.env`.
 - Changing an app's branch or repository had no effect on the next deploy.

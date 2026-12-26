@@ -15,7 +15,7 @@ curl -sSL https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/script
 
 Open the link it prints, choose a password, and paste a Git repository. Flightdeck works out how to build and run it, and gives it a working address.
 
-![flightdeck demo: set a password, paste a repository, watch it build, open the live app](docs/screenshots/demo.gif)
+![flightdeck demo: set a password, paste a repository, watch it build, see it live, then fix a crash](docs/screenshots/demo.webp)
 
 ## Why flightdeck?
 
@@ -47,7 +47,7 @@ If you want 280+ one-click services, teams, and multi-server orchestration, use 
 
 ## What it does
 
-- **Works with your coding agent**: flightdeck is an MCP server, so Claude Code or Cursor can put a repo online, check on the server, read logs, roll back, and debug for you. Connect it from Settings in one copy-paste ([docs](docs/MCP.md))
+- **Works with your coding agent**: flightdeck is an MCP server, so Claude Code or Cursor can put a repo online, check on the server, read logs, roll back, and debug for you. Connect it from the Agents page in one copy-paste ([docs](docs/MCP.md))
 - **Paste a repo and go**: flightdeck detects Node, Next.js, Vite, Python (Django, FastAPI, Flask), Go, Bun, Deno, and static sites, and fills in the build and start commands. Zip uploads and folders already on the server work too
 - **An address right away**: every app is served at `http://<app>.<server-ip>.sslip.io` before you touch DNS ([sslip.io](https://sslip.io) is a free public DNS service that turns the name into your IP)
 - **Push-to-deploy**: every app gets an HMAC-signed webhook URL; a push to the app's branch pulls, rebuilds, restarts
@@ -64,30 +64,30 @@ If you want 280+ one-click services, teams, and multi-server orchestration, use 
 - **Build commands** like `npm install && npm run build` before start
 - **Process control**: start, stop, restart from the dashboard; stop reaches the whole process group
 - **Server monitoring**: one line that says whether everything is running and names what isn't, plus CPU, memory, and disk
-- **Runtime management**: detect and install Node, Python, Go, Bun, Deno, Caddy, and git from Settings
+- **Runtime management**: detect and install Node, Python, Go, Bun, Deno, Caddy, and git from the Server page
 - **Survives itself**: flightdeck restarts and upgrades never touch your running apps
 
 ## Screenshots
 
-The dashboard, with every app's status, resource usage, and URL:
+Each app is a window onto its real page. The hills are the server's CPU over the last hour, with a dot for every deploy. A calm sky means nothing needs you:
 
-![dashboard](docs/screenshots/dashboard-dark.png)
+![home page with five apps](docs/screenshots/home.jpg)
 
-An app's page, with tabs for logs, deployments, and configuration:
+When visitors can't reach an app the sky turns red, and the page shows what the app's log says and how to fix it:
 
-![app detail with tabs and live metrics](docs/screenshots/app-detail-dark.png)
+![an app that is down because a variable is missing, with a field to set it](docs/screenshots/crash.jpg)
 
-Deploys stream their build output live, stage by stage:
+Paste a repository, and flightdeck reads it and fills in the rest:
 
-![live deploy log with stages](docs/screenshots/deploy-log-dark.png)
+![new app form with detected commands](docs/screenshots/new-app.jpg)
 
-Deploying starts with a URL; flightdeck reads the repo and fills in the rest:
+An app's page:
 
-![deploy form with detected commands](docs/screenshots/deploy-dark.png)
+![app page with its live site, memory, CPU, and deploys](docs/screenshots/app.jpg)
 
-There's a light theme too: follow the OS or pick one from the navbar:
+There is a light theme too:
 
-![dashboard in light mode](docs/screenshots/dashboard-light.png)
+![home page in the light theme](docs/screenshots/home-light.jpg)
 
 ## Let your AI do it
 
@@ -109,11 +109,11 @@ After that, plain requests work: "is everything OK on my server?", "deploy the a
 curl -sSL https://raw.githubusercontent.com/sahithvibudhi/flightdeck/main/scripts/install.sh | sudo bash
 ```
 
-The installer downloads the binary for your architecture (amd64/arm64), verifies its checksum, installs git and Caddy, sets up a systemd service, and starts it. Finish setup in the browser with the link it prints (`sudo flightdeck setup-code` if you lose the code). Missed dependencies can always be installed later from the Settings page.
+The installer downloads the binary for your architecture (amd64/arm64), verifies its checksum, installs git and Caddy, sets up a systemd service, and starts it. Finish setup in the browser with the link it prints (`sudo flightdeck setup-code` if you lose the code). Missed dependencies can always be installed later from the Server page.
 
 Prefer the terminal? Run `sudo flightdeck` interactively and the setup wizard runs there instead. Automating with cloud-init or Ansible? Set `FLIGHTDECK_ADMIN_USER` and `FLIGHTDECK_ADMIN_PASSWORD` in the service environment and setup is fully headless.
 
-**Requirements:** a Linux VPS (amd64 or arm64), ports 80/443 open for apps and SSL, port 3000 for the dashboard (or put it behind a domain in Settings).
+**Requirements:** a Linux VPS (amd64 or arm64), ports 80/443 open for apps and SSL, port 3000 for the dashboard (or put it behind a domain on the Server page).
 
 ### Uninstall
 

@@ -24,3 +24,5 @@ Everything runs as a single binary. The React UI is compiled and embedded at bui
 - **Caddy owns 80/443.** Domain routes are managed live through Caddy's admin API. The panel can install and start Caddy at any time; routes re-register without a restart, and a supervisor restarts Caddy if it dies. Each app also gets a plain-HTTP route for `<name>.<ip>.sslip.io`, matched by pattern so Caddy requests no certificate for it.
 - **Detection reads files, never runs them.** `internal/detect` looks at lockfiles, `package.json`, `requirements.txt`, `go.mod`, and the like. Static sites run on `flightdeck static`, the same binary.
 - **SQLite holds everything.** Config, apps, env vars, domains, and deployment history. Migrations are an append-only list in `internal/db/db.go`.
+- **Metrics come from /proc.** Every 30 seconds flightdeck samples the server and each app's process group, and keeps the last hour of it for the charts.
+- **The dashboard shows only what flightdeck knows.** App windows are the real pages in sandboxed frames. A page that forbids framing, or answers with an error, is shown as its title or text.

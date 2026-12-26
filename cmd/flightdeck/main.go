@@ -131,7 +131,7 @@ func main() {
 	}
 	go caddy.Supervise(10*time.Second, registerRoutes)
 
-	// Installing Caddy from the Settings page starts the proxy and
+	// Installing Caddy from the Server page starts the proxy and
 	// registers all routes immediately, no restart needed.
 	api.SetCaddyInstalledHook(func() error {
 		if err := caddy.Start(); err != nil {
@@ -144,8 +144,6 @@ func main() {
 	if err := system.InitMetricsTable(database); err != nil {
 		log.Fatalf("failed to init metrics table: %v", err)
 	}
-	system.StartCollector(database)
-
 	pm := process.NewManager(database, dataDir)
 	pm.SetRouteSwitcher(func(appID string, port int) error {
 		app, err := db.GetApp(database, appID)
@@ -157,6 +155,11 @@ func main() {
 	if err := pm.RestoreRunning(); err != nil {
 		log.Printf("warning: failed to restore apps: %v", err)
 	}
+	system.StartCollector(database, func() {
+		for id, use := range pm.Sample() {
+			system.StoreAppSample(database, id, use.CPU, use.Memory)
+		}
+	})
 
 	uiDist, err := fs.Sub(flightdeck.UIFiles, "ui/dist")
 	if err != nil {

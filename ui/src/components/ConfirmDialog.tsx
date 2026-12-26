@@ -59,10 +59,10 @@ export default function ConfirmDialog({
         <div className="dialog-title">{title}</div>
         <div className="dialog-message">{message}</div>
         <div className="dialog-actions">
-          <button className="btn btn-secondary btn-sm" onClick={onCancel}>Cancel</button>
+          <button className="btn" onClick={onCancel}>Cancel</button>
           <button
             ref={confirmRef}
-            className={`btn btn-sm ${danger ? 'btn-danger' : 'btn-primary'}`}
+            className={`btn ${danger ? 'btn-danger' : 'btn-main'}`}
             onClick={onConfirm}
           >
             {confirmLabel}

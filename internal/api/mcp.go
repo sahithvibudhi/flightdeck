@@ -24,7 +24,7 @@ import (
 The MCP server lets coding agents (Claude Code, Cursor, anything that
 speaks MCP over HTTP) manage this server directly. It lives at /mcp on
 the same listener as the dashboard and takes the same bearer
-credentials as the REST API: an API token from Settings or a login JWT.
+credentials as the REST API: an API token from the Agents page or a login JWT.
 
 Every tool is a thin wrapper that replays a request against the REST
 router with the caller's own Authorization header. Scope checks,
@@ -76,7 +76,7 @@ func mcpAuth(database *sql.DB, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if token == "" || token == r.Header.Get("Authorization") {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "send Authorization: Bearer <token>; create a token in Settings"})
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "send Authorization: Bearer <token>; create one on the Agents page"})
 			return
 		}
 		cfg, err := db.GetConfig(database)
@@ -110,7 +110,7 @@ type apiError struct {
 
 func (e *apiError) Error() string {
 	if e.status == http.StatusForbidden {
-		return "This token's scope does not allow that action. Create a deploy or admin token in Settings, under Agents & tokens."
+		return "This token's scope does not allow that action. Create a deploy or admin token on the Agents page."
 	}
 	return e.msg
 }
@@ -283,7 +283,7 @@ type noArgs struct{}
 func (t *mcpTools) register(s *mcp.Server) {
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
 
-	mcp.AddTool(s, &mcp.Tool{Name: "check_health", Description: "Is everything OK? Lists problems (crashes, failed deploys, wrong ports, full disk) and every app with its address and usage. Start here when monitoring.", Annotations: readOnly},
+	mcp.AddTool(s, &mcp.Tool{Name: "check_health", Description: "Is everything OK? Lists problems (crashes with their reason and a version to roll back to, failed deploys, wrong ports, full disk) and every app with its address and usage. Start here when monitoring.", Annotations: readOnly},
 		func(ctx context.Context, req *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, any, error) {
 			out, err := t.call(ctx, req, http.MethodGet, "/api/status", nil)
 			if err != nil {

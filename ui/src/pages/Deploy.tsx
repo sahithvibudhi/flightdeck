@@ -1,11 +1,11 @@
 import { useState, useEffect, useRef, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  createApp, deployApp, detectRepo, detectFolder, detectZip, uploadZip, installRuntime,
+  createApp, createSampleApp, deployApp, detectRepo, detectFolder, detectZip, uploadZip, installRuntime,
   replaceEnvs, updateGitToken, errMsg, findInvalidEnv, ApiError,
   type Detected, type EnvVar,
 } from '../api';
-import { FolderIcon, UploadIcon, GitHubIcon } from '../components/Icons';
+import { FolderIcon, UploadIcon, BranchIcon, PlusIcon, SparkIcon } from '../components/Icons';
 import { repoLabel } from '../lib/repo';
 import { toast } from '../components/toastBus';
 import EnvEditor from '../components/EnvEditor';
@@ -13,11 +13,11 @@ import Layout from '../components/Layout';
 
 type Source = 'repo' | 'zip' | 'folder';
 
-const SOURCES: { key: Source; label: string; icon: React.ReactNode }[] = [
-  { key: 'repo', label: 'Git repository', icon: <GitHubIcon /> },
-  { key: 'zip', label: 'Zip file', icon: <UploadIcon /> },
-  { key: 'folder', label: 'Folder on server', icon: <FolderIcon /> },
-];
+const ASK: Record<Source, string> = {
+  repo: 'Paste a Git repository. flightdeck works out how to run it.',
+  zip: 'Choose a zip of your code. flightdeck works out how to run it.',
+  folder: 'Enter the full path. The app runs from there and your files stay where they are.',
+};
 
 function toAppName(path: string): string {
   const last = path.replace(/\/+$/, '').split('/').pop() || '';
@@ -29,7 +29,7 @@ Two steps. First, where the code is; the server reads it and works out
 how to run it. Then a prefilled form to check, and Deploy. The app page
 takes over from there and shows the deploy live.
 */
-export default function Deploy() {
+export default function Deploy({ first = false }: { first?: boolean }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
 
@@ -57,7 +57,7 @@ export default function Deploy() {
 
   async function inspect() {
     setError('');
-    setBusy('Reading the code...');
+    setBusy('Reading the code');
     try {
       if (gitToken.trim()) await updateGitToken(gitToken.trim());
       const d = source === 'repo' ? await detectRepo(from)
@@ -106,11 +106,11 @@ export default function Deploy() {
     let appId = '';
     try {
       if (found && !found.runtime_ready) {
-        setBusy(`Installing ${found.runtime}. This can take a minute...`);
+        setBusy(`Installing ${found.runtime}, about a minute`);
         await installRuntime(found.runtime);
         setFound({ ...found, runtime_ready: true });
       }
-      setBusy('Creating the app...');
+      setBusy('Getting the code');
       const app = await createApp({
         name,
         start_command: startCmd,
@@ -137,80 +137,78 @@ export default function Deploy() {
     }
   }
 
+  async function trySample() {
+    setBusy('Starting');
+    try {
+      const app = await createSampleApp();
+      navigate(`/apps/${app.id}`);
+    } catch (err) {
+      setError(errMsg(err));
+      setBusy('');
+    }
+  }
+
+  const heroForm = (
+    <form className="ask" onSubmit={e => { e.preventDefault(); inspect(); }}>
+      {source === 'repo' && (
+        <input
+          key="repo"
+          aria-label="Repository URL"
+          value={repoUrl}
+          onChange={e => setRepoUrl(e.target.value)}
+          placeholder="https://github.com/you/your-app"
+          autoFocus
+        />
+      )}
+      {source === 'folder' && (
+        <input
+          key="folder"
+          aria-label="Folder on this server"
+          value={workDir}
+          onChange={e => setWorkDir(e.target.value)}
+          placeholder="/home/you/your-app"
+          autoFocus
+        />
+      )}
+      {source === 'zip' && (
+        <label
+          className="ask-zip"
+          onDragOver={e => e.preventDefault()}
+          onDrop={e => {
+            e.preventDefault();
+            const f = e.dataTransfer.files[0];
+            if (f?.name.endsWith('.zip')) setZip(f);
+            else toast('Only .zip files can be uploaded', 'error');
+          }}
+        >
+          {zip ? `${zip.name} (${(zip.size / 1024 / 1024).toFixed(1)} MB)` : 'Drop a .zip here, or click to choose one'}
+          <input type="file" accept=".zip" className="visually-hidden" onChange={e => setZip(e.target.files?.[0] || null)} />
+        </label>
+      )}
+      <button type="submit" className="btn btn-main" disabled={!ready || !!busy}>
+        {busy ? <><span className="spinner" /> Reading</> : 'Continue'}
+      </button>
+    </form>
+  );
+
   if (!found) {
+    const others = ([
+      { key: 'repo', icon: <BranchIcon />, title: 'Git repository', note: 'Public or private, on any host.' },
+      { key: 'zip', icon: <UploadIcon size={24} />, title: 'Upload a zip', note: 'For code that isn\'t in Git.' },
+      { key: 'folder', icon: <FolderIcon size={24} />, title: 'Folder on the server', note: 'Runs where it is. Nothing is moved.' },
+    ] as const).filter(o => o.key !== source);
     return (
-      <Layout title="New app">
-        <div className="deploy-wizard fade-in">
-          <h1 className="step-title">Deploy an app</h1>
-          <p className="step-subtitle">Point to your code. Flightdeck works out how to run it.</p>
-
-          <div className="source-tabs">
-            {SOURCES.map(s => (
-              <button
-                key={s.key}
-                type="button"
-                className={`source-tab ${source === s.key ? 'source-tab-active' : ''}`}
-                aria-pressed={source === s.key}
-                onClick={() => chooseSource(s.key)}
-              >
-                {s.icon} {s.label}
-              </button>
-            ))}
-          </div>
-
-          <form onSubmit={e => { e.preventDefault(); inspect(); }}>
-            {source === 'repo' && (
-              <div className="form-group">
-                <label htmlFor="deploy-repo">Repository URL</label>
-                <input
-                  id="deploy-repo"
-                  className="input-lg"
-                  value={repoUrl}
-                  onChange={e => setRepoUrl(e.target.value)}
-                  placeholder="https://github.com/you/your-app"
-                  autoFocus
-                />
-              </div>
-            )}
-
-            {source === 'folder' && (
-              <div className="form-group">
-                <label htmlFor="deploy-folder">Folder</label>
-                <input
-                  id="deploy-folder"
-                  className="input-lg"
-                  value={workDir}
-                  onChange={e => setWorkDir(e.target.value)}
-                  placeholder="/home/you/your-app"
-                  autoFocus
-                />
-                <p className="form-hint">The app runs from this folder. Your files stay where they are.</p>
-              </div>
-            )}
-
-            {source === 'zip' && (
-              <label
-                className={`upload-zone ${zip ? 'upload-zone-active' : ''}`}
-                onDragOver={e => e.preventDefault()}
-                onDrop={e => {
-                  e.preventDefault();
-                  const f = e.dataTransfer.files[0];
-                  if (f?.name.endsWith('.zip')) setZip(f);
-                  else toast('Only .zip files can be uploaded', 'error');
-                }}
-              >
-                {zip ? `${zip.name} (${(zip.size / 1024 / 1024).toFixed(1)} MB)` : 'Drop a .zip here, or click to choose one'}
-                <input
-                  type="file"
-                  accept=".zip"
-                  className="visually-hidden"
-                  onChange={e => setZip(e.target.files?.[0] || null)}
-                />
-              </label>
-            )}
-
+      <Layout
+        title="New app"
+        mood="dawn"
+        hero={
+          <div className="hero-center">
+            <h1>{first ? 'Put your first app up' : 'What are you putting up?'}</h1>
+            <p className="lead">{ASK[source]}</p>
+            {heroForm}
+            {error && <p className="error" role="alert">{error}</p>}
             {needsToken && (
-              <div className="form-group fade-in">
+              <div className="ask-token">
                 <label htmlFor="deploy-token">GitHub token</label>
                 <input
                   id="deploy-token"
@@ -220,89 +218,97 @@ export default function Deploy() {
                   onChange={e => setGitToken(e.target.value)}
                   placeholder="github_pat_..."
                 />
-                <p className="form-hint">
+                <p className="hint">
                   <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">Create one</a>{' '}
                   with read access to Contents. It is saved on this server for later deploys.
                 </p>
               </div>
             )}
-
-            {error && <p className="error-msg">{error}</p>}
-            <button type="submit" className="btn btn-primary btn-lg btn-block mt-md" disabled={!ready || !!busy}>
-              {busy ? <><span className="spinner" /> {busy}</> : 'Continue'}
-            </button>
-          </form>
-        </div>
+          </div>
+        }
+      >
+        <ul className="ways">
+          {others.map(o => (
+            <li key={o.key}>
+              <button onClick={() => chooseSource(o.key)}>{o.icon}<span><strong>{o.title}</strong><span className="dim">{o.note}</span></span></button>
+            </li>
+          ))}
+          <li>
+            <button onClick={trySample} disabled={!!busy}><PlusIcon size={24} /><span><strong>Try a sample</strong><span className="dim">A tiny site, to see how it goes.</span></span></button>
+          </li>
+          <li>
+            <Link to="/agents"><SparkIcon /><span><strong>Let your AI do it</strong><span className="dim">Connect Claude Code or Cursor, then ask.</span></span></Link>
+          </li>
+        </ul>
       </Layout>
     );
   }
 
   return (
-    <Layout title="New app">
-      <form className="deploy-wizard fade-in" onSubmit={handleDeploy}>
-        <h1 className="step-title">
-          {found.start_command ? `Looks like ${/^[aeiou]/i.test(found.label) ? 'an' : 'a'} ${found.label}${found.runtime ? ' app' : ''}` : 'How does it start?'}
-        </h1>
-        <p className="step-subtitle">
-          {source === 'repo' ? repoLabel(from) : from}
-          {branch && ` (${branch})`}
-          {' · '}
-          <button type="button" className="btn-link" onClick={() => { setFound(null); setError(''); }} disabled={!!busy}>Change</button>
-        </p>
-
-        {!found.start_command && (
-          <div className="warning-banner">
-            Couldn't tell how to run this code. Enter the command that starts it.
+    <Layout
+      title="New app"
+      mood="dawn"
+      hero={
+        <div className="hero-center">
+          <h1>{found.start_command ? `Looks like ${/^[aeiou]/i.test(found.label) ? 'an' : 'a'} ${found.label}${found.runtime ? ' app' : ''}` : 'How does it start?'}</h1>
+          <p className="lead">
+            {source === 'repo' ? repoLabel(from) : from}{branch && `, ${branch} branch`}.{' '}
+            {!found.start_command ? 'Enter the command that runs it below.'
+              : !found.runtime ? '' : found.runtime_ready ? `${found.runtime} is ready on this server.` : `${found.runtime} gets installed first.`}
+          </p>
+          <div className="actions">
+            <button type="submit" form="deploy-form" className="btn btn-main btn-big" disabled={!!busy || !nameValid || !startCmd.trim()}>
+              {busy ? <><span className="spinner" /> {busy}</> : 'Put it online'}
+            </button>
+            <button type="button" className="btn btn-glass btn-big" onClick={() => { setFound(null); setError(''); }} disabled={!!busy}>Back</button>
           </div>
-        )}
+          {error && <p className="error" role="alert">{error}</p>}
+        </div>
+      }
+    >
+      <form id="deploy-form" onSubmit={handleDeploy}>
+        <div className="fields-3">
+          <div className="field">
+            <label htmlFor="deploy-name">Name</label>
+            <input id="deploy-name" className="mono" value={name} onChange={e => setName(e.target.value)} placeholder="my-app" />
+            {!nameValid && <p className="error">Use lowercase letters, digits, and hyphens</p>}
+          </div>
+          <div className="field">
+            <label htmlFor="deploy-build">Build</label>
+            <input id="deploy-build" className="mono" value={buildCmd} onChange={e => setBuildCmd(e.target.value)} placeholder="Nothing to build" />
+          </div>
+          <div className="field">
+            <label htmlFor="deploy-start">Start</label>
+            <input id="deploy-start" className="mono" value={startCmd} onChange={e => setStartCmd(e.target.value)} placeholder="node server.js" />
+            <p className="hint">It must listen on the <code>PORT</code> variable.</p>
+          </div>
+        </div>
 
-        <div className="form-group">
-          <label htmlFor="deploy-name">Name</label>
-          <input id="deploy-name" value={name} onChange={e => setName(e.target.value)} placeholder="my-app" />
-          {!nameValid && <p className="error-msg">Use lowercase letters, digits, and hyphens</p>}
-        </div>
-        <div className="form-group">
-          <label htmlFor="deploy-build">Build command <span className="label-optional">(optional)</span></label>
-          <input id="deploy-build" className="mono" value={buildCmd} onChange={e => setBuildCmd(e.target.value)} placeholder="None" />
-        </div>
-        <div className="form-group">
-          <label htmlFor="deploy-start">Start command</label>
-          <input id="deploy-start" className="mono" value={startCmd} onChange={e => setStartCmd(e.target.value)} placeholder="node server.js" />
-          <p className="form-hint">Your app must listen on the <code>PORT</code> variable.</p>
-        </div>
-
-        <details className="disclosure">
-          <summary>Environment variables</summary>
+        <details>
+          <summary>Variables</summary>
           <EnvEditor envs={envs} onChange={setEnvs} />
         </details>
 
-        <details className="disclosure">
-          <summary>Advanced</summary>
-          {source === 'repo' && (
-            <div className="form-group">
-              <label htmlFor="deploy-branch">Branch</label>
-              <input id="deploy-branch" value={branch} onChange={e => setBranch(e.target.value)} />
+        <details>
+          <summary>More options</summary>
+          <div className="fields-3">
+            {source === 'repo' && (
+              <div className="field">
+                <label htmlFor="deploy-branch">Branch</label>
+                <input id="deploy-branch" className="mono" value={branch} onChange={e => setBranch(e.target.value)} />
+              </div>
+            )}
+            <div className="field">
+              <label htmlFor="deploy-health">Health check path</label>
+              <input id="deploy-health" className="mono" value={healthPath} onChange={e => setHealthPath(e.target.value)} placeholder="/health" />
+              <p className="hint">Later deploys wait for it to answer before switching over, so there is no downtime.</p>
             </div>
-          )}
-          <div className="form-group">
-            <label htmlFor="deploy-health">Health check path</label>
-            <input id="deploy-health" value={healthPath} onChange={e => setHealthPath(e.target.value)} placeholder="/health" />
-            <p className="form-hint">Later deploys wait for this path to answer before switching over, with zero downtime.</p>
-          </div>
-          <div className="form-group">
-            <label htmlFor="deploy-port">Port</label>
-            <input id="deploy-port" inputMode="numeric" value={port} onChange={e => setPort(e.target.value.replace(/\D/g, ''))} placeholder="Chosen automatically" />
+            <div className="field">
+              <label htmlFor="deploy-port">Port</label>
+              <input id="deploy-port" className="mono" inputMode="numeric" value={port} onChange={e => setPort(e.target.value.replace(/\D/g, ''))} placeholder="Picked for you" />
+            </div>
           </div>
         </details>
-
-        {error && <p className="error-msg">{error}</p>}
-        <div className="deploy-actions">
-          <Link to="/" className="btn btn-ghost btn-lg">Cancel</Link>
-          <button type="submit" className="btn btn-primary btn-lg" disabled={!!busy || !nameValid || !startCmd.trim()}>
-            {busy ? <><span className="spinner" /> {busy}</>
-              : found.runtime_ready ? 'Deploy' : `Install ${found.runtime} and deploy`}
-          </button>
-        </div>
       </form>
     </Layout>
   );

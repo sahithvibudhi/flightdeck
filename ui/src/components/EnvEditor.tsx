@@ -55,13 +55,13 @@ export default function EnvEditor({ envs, onChange }: EnvEditorProps) {
             />
             <button
               type="button"
-              className="btn btn-ghost btn-sm btn-icon"
+              className="btn btn-quiet btn-small"
               onClick={() => toggle(i)}
               aria-label={visible ? 'Hide value' : 'Show value'}
             >
               {visible ? <EyeOffIcon /> : <EyeIcon />}
             </button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => onChange(envs.filter((_, j) => j !== i))}>
+            <button type="button" className="btn btn-quiet btn-small" onClick={() => onChange(envs.filter((_, j) => j !== i))}>
               Remove
             </button>
           </div>
@@ -69,9 +69,9 @@ export default function EnvEditor({ envs, onChange }: EnvEditorProps) {
       })}
 
       {pasting ? (
-        <div className="fade-in">
+        <div>
           <textarea
-            className="env-paste"
+            className="mono"
             aria-label="Contents of a .env file"
             placeholder={'DATABASE_URL=...\nAPI_KEY=...'}
             rows={5}
@@ -79,15 +79,15 @@ export default function EnvEditor({ envs, onChange }: EnvEditorProps) {
             onChange={e => setText(e.target.value)}
             autoFocus
           />
-          <div className="flex gap-sm mt-sm">
-            <button type="button" className="btn btn-secondary btn-sm" onClick={importText} disabled={!text.trim()}>Add variables</button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPasting(false)}>Cancel</button>
+          <div className="actions">
+            <button type="button" className="btn btn-small" onClick={importText} disabled={!text.trim()}>Add variables</button>
+            <button type="button" className="btn btn-quiet btn-small" onClick={() => setPasting(false)}>Cancel</button>
           </div>
         </div>
       ) : (
-        <div className="flex gap-sm">
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => onChange([...envs, { key: '', value: '' }])}>Add variable</button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPasting(true)}>Paste a .env file</button>
+        <div className="actions">
+          <button type="button" className="btn btn-small" onClick={() => onChange([...envs, { key: '', value: '' }])}>Add a variable</button>
+          <button type="button" className="btn btn-quiet btn-small" onClick={() => setPasting(true)}>Paste a .env file</button>
         </div>
       )}
     </div>

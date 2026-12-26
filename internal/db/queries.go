@@ -289,6 +289,51 @@ func ListDeployments(db *sql.DB, appID string, limit int) ([]Deployment, error) 
 	return deps, rows.Err()
 }
 
+// RecentDeployment is a deployment with the name of its app.
+type RecentDeployment struct {
+	Deployment
+	AppName string
+}
+
+// ListRecentDeployments returns the newest deployments across all apps.
+func ListRecentDeployments(db *sql.DB, limit int) ([]RecentDeployment, error) {
+	rows, err := db.Query(
+		`SELECT d.id, d.app_id, a.name, d.triggered_by, d.status, d.detail, d.commit_sha, d.commit_msg, d.started_at, d.finished_at
+		 FROM deployments d JOIN apps a ON a.id = d.app_id ORDER BY d.started_at DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var deps []RecentDeployment
+	for rows.Next() {
+		var d RecentDeployment
+		if err := rows.Scan(&d.ID, &d.AppID, &d.AppName, &d.TriggeredBy, &d.Status, &d.Detail, &d.CommitSHA, &d.CommitMsg, &d.StartedAt, &d.FinishedAt); err != nil {
+			return nil, err
+		}
+		deps = append(deps, d)
+	}
+	return deps, rows.Err()
+}
+
+/*
+LastGoodDeployment is the version to go back to when the current one is
+broken: the newest successful deployment of a different commit than the
+one deployed last. Nil when there is none.
+*/
+func LastGoodDeployment(db *sql.DB, appID string) (*Deployment, error) {
+	deps, err := ListDeployments(db, appID, 100)
+	if err != nil || len(deps) == 0 {
+		return nil, err
+	}
+	for i := range deps {
+		if d := &deps[i]; d.Status == "success" && d.CommitSHA != "" && d.CommitSHA != deps[0].CommitSHA {
+			return d, nil
+		}
+	}
+	return nil, nil
+}
+
 // LatestDeployment returns the newest deployment for an app, or nil
 // when the app has never been deployed.
 func LatestDeployment(db *sql.DB, appID string) (*Deployment, error) {

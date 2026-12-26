@@ -141,7 +141,7 @@ func (h *AppsHandler) CreateSample(w http.ResponseWriter, r *http.Request) {
 	}
 
 	syncRoutes(app)
-	depID, _, err := h.runDeploy(app, "manual")
+	depID, _, err := h.runDeploy(app, deployTrigger(r))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to start the sample"})
 		return

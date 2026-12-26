@@ -129,6 +129,7 @@ export interface App {
   created_at: string;
   last_deploy_at?: string;
   last_deploy_status?: string;
+  last_deploy_msg?: string;
   // "ok" | "mismatch"; absent when unknown (stopped or just started).
   port_check?: string;
   listening_ports?: number[];
@@ -165,6 +166,14 @@ export interface Deployment {
 
 export const listDeployments = (id: string) =>
   request<Deployment[]>(`/apps/${id}/deployments`);
+
+export interface RecentDeployment extends Deployment {
+  app_id: string;
+  app_name: string;
+}
+
+// The newest deployments across all apps.
+export const listRecentDeployments = () => request<RecentDeployment[]>('/deployments');
 
 export const deployApp = (id: string) =>
   request<{ deployment_id: string }>(`/apps/${id}/deploy`, { method: 'POST' });
@@ -367,12 +376,45 @@ export interface ServerSnapshot {
   timestamp: string;
 }
 
+export interface AppSample {
+  cpu_percent: number;
+  memory_mb: number;
+  timestamp: string;
+}
+
+// Both cover the last hour, one sample every 30 seconds.
+export const getServerMetrics = () => request<{ snapshots: ServerSnapshot[] }>('/system/metrics');
+export const getAppMetrics = (id: string) => request<{ samples: AppSample[] }>(`/apps/${id}/metrics`);
+
+export interface Problem {
+  app?: string;
+  message: string;
+  // Visitors can't reach the app.
+  down?: boolean;
+  // The app's own words, from its log.
+  reason?: string;
+  missing_env?: string;
+  last_good?: { id: string; commit_sha: string; commit_msg: string };
+}
+
 export interface Status {
   healthy: boolean;
-  problems: { app?: string; message: string }[];
+  problems: Problem[];
   server?: ServerSnapshot;
   server_ip: string;
   caddy: { running: boolean };
 }
 
 export const getStatus = () => request<Status>('/status');
+
+// What the dashboard needs to picture an app.
+export interface Face {
+  kind: 'page' | 'text' | '';
+  embed: boolean;
+  title?: string;
+  color?: string;
+  text?: string;
+  error_code?: number;
+}
+
+export const getFace = (id: string) => request<Face>(`/apps/${id}/face`);

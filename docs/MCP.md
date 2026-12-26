@@ -6,7 +6,7 @@ The endpoint is `/mcp` on your panel, for example `https://panel.example.com/mcp
 
 ## Connect
 
-The easy way: open **Settings → Agents & tokens**, pick a scope, click **Create token**, and copy the command it shows. Or run `sudo flightdeck connect` on the server; add `read` or `admin` for another scope.
+The easy way: open **Agents**, pick what it may do, click **Connect**, and copy the command it shows. Or run `sudo flightdeck connect` on the server; add `read` or `admin` for another scope.
 
 By hand, with a token from the same page:
 
@@ -71,6 +71,6 @@ Apps can be referred to by name. Webhook secrets and env var values are never re
 
 ## Security notes
 
-- Use HTTPS. Set a panel domain in Settings so the token is not sent in plain text. The Settings card warns when it is.
-- Tokens don't expire. Revoke one in Settings and it stops working on the next request.
+- Use HTTPS. Set a dashboard address on the Server page so the token is not sent in plain text. The Agents page warns when it is.
+- Tokens don't expire. Remove one on the Agents page and it stops working on the next request.
 - Every tool call goes through the same auth and scope checks as the REST API.

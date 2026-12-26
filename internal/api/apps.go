@@ -100,6 +100,7 @@ type appResponse struct {
 	// Latest deployment, if any, so lists can show recency at a glance.
 	LastDeployAt     string `json:"last_deploy_at,omitempty"`
 	LastDeployStatus string `json:"last_deploy_status,omitempty"`
+	LastDeployMsg    string `json:"last_deploy_msg,omitempty"`
 	// PortCheck says whether the running process group actually listens
 	// on url_port: "ok", "mismatch" (with the ports it does listen on),
 	// or absent when unknown (stopped, just started, or not Linux).
@@ -150,6 +151,7 @@ func (h *AppsHandler) buildAppResponseWith(a *db.App, snap *process.Snapshot) ap
 	if dep, err := db.LatestDeployment(h.database, a.ID); err == nil && dep != nil {
 		resp.LastDeployAt = dep.StartedAt
 		resp.LastDeployStatus = dep.Status
+		resp.LastDeployMsg = dep.CommitMsg
 	}
 	if a.Status == "running" {
 		resp.PortCheck, resp.ListeningPorts = snap.PortCheck(a.ID, a.EffectivePort())

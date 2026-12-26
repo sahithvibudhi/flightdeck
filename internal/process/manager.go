@@ -56,6 +56,11 @@ type Manager struct {
 	mu       sync.Mutex
 	procs    map[string]*proc
 	restarts map[string]int
+
+	// CPU use between the last two Sample calls, by app.
+	cpuPrev   map[string]cpuReading
+	cpuRecent map[string]float64
+
 	database *sql.DB
 	dataDir  string
 
@@ -440,6 +445,7 @@ func (m *Manager) zeroDowntimeRestart(app *db.App, deployLog io.Writer) error {
 	if old != nil {
 		old.expected = true
 	}
+	delete(m.restarts, app.ID) // crashes of the old version don't count against this one
 	m.procs[app.ID] = p
 	m.mu.Unlock()
 

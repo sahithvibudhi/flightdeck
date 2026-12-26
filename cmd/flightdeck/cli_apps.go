@@ -112,6 +112,9 @@ func cmdStatus(dataDir string, args []string) error {
 		}
 		for _, p := range st.Problems {
 			fmt.Println("problem:", strings.TrimSpace(p.App+" "+p.Message))
+			if p.Reason != "" {
+				fmt.Println("  its log says:", p.Reason)
+			}
 		}
 	}
 	if !st.Healthy {
@@ -278,10 +281,10 @@ func cmdConnect(dataDir string, args []string) error {
 
   claude mcp add --transport http flightdeck %s --header "Authorization: Bearer %s"
 
-The token has %s access. Revoke it any time in Settings, under Agents & tokens.
+The token has %s access. Revoke it any time on the Agents page.
 `, endpoint, token, scope)
 	if strings.HasPrefix(endpoint, "http://") {
-		fmt.Println("This address is not encrypted. Set a dashboard domain in Settings before using it over the internet.")
+		fmt.Println("This address is not encrypted. Set a dashboard address on the Server page before using it over the internet.")
 	}
 	return nil
 }

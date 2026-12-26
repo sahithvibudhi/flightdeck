@@ -35,7 +35,51 @@ func InitMetricsTable(db *sql.DB) error {
 		disk_total REAL NOT NULL,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	)`)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS app_metrics (
+		app_id     TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+		cpu        REAL NOT NULL,
+		mem        REAL NOT NULL,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	)`)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(`CREATE INDEX IF NOT EXISTS app_metrics_by_app ON app_metrics (app_id, created_at)`)
 	return err
+}
+
+// AppSample is what one app used at one moment.
+type AppSample struct {
+	CPUPercent float64 `json:"cpu_percent"`
+	MemoryMB   float64 `json:"memory_mb"`
+	Timestamp  string  `json:"timestamp"`
+}
+
+func StoreAppSample(db *sql.DB, appID string, cpu, mem float64) {
+	db.Exec(`INSERT INTO app_metrics (app_id, cpu, mem) VALUES (?, ?, ?)`, appID, cpu, mem)
+}
+
+// AppHistory returns an app's samples from the last hour, oldest first.
+func AppHistory(db *sql.DB, appID string) ([]AppSample, error) {
+	rows, err := db.Query(
+		`SELECT cpu, mem, created_at FROM app_metrics
+		 WHERE app_id = ? AND created_at >= datetime('now', '-1 hour') ORDER BY created_at`, appID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	samples := []AppSample{}
+	for rows.Next() {
+		var s AppSample
+		if err := rows.Scan(&s.CPUPercent, &s.MemoryMB, &s.Timestamp); err != nil {
+			return nil, err
+		}
+		samples = append(samples, s)
+	}
+	return samples, rows.Err()
 }
 
 func CollectAndStore(db *sql.DB) {
@@ -48,6 +92,7 @@ func CollectAndStore(db *sql.DB) {
 
 func Cleanup(db *sql.DB) {
 	db.Exec(`DELETE FROM server_metrics WHERE created_at < datetime('now', '-24 hours')`)
+	db.Exec(`DELETE FROM app_metrics WHERE created_at < datetime('now', '-2 hours')`)
 }
 
 func GetHistory(db *sql.DB) MetricsHistory {
@@ -80,11 +125,18 @@ func GetHistory(db *sql.DB) MetricsHistory {
 
 /*
 StartCollector runs a background loop that takes a server snapshot every
-30 seconds and drops data older than 24 hours every 10 minutes.
+30 seconds and drops old data every 10 minutes. collectApps, if given,
+runs alongside to record what each app uses.
 */
-func StartCollector(db *sql.DB) {
-	go func() {
+func StartCollector(db *sql.DB, collectApps func()) {
+	collect := func() {
 		CollectAndStore(db)
+		if collectApps != nil {
+			collectApps()
+		}
+	}
+	go func() {
+		collect()
 
 		collectTicker := time.NewTicker(30 * time.Second)
 		cleanupTicker := time.NewTicker(10 * time.Minute)
@@ -94,7 +146,7 @@ func StartCollector(db *sql.DB) {
 		for {
 			select {
 			case <-collectTicker.C:
-				CollectAndStore(db)
+				collect()
 			case <-cleanupTicker.C:
 				Cleanup(db)
 			}

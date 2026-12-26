@@ -1,6 +1,6 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import Brand from '../components/Brand';
+import Welcome from '../components/Welcome';
 import { login, setToken, getSetupStatus, errMsg, SESSION_EXPIRED_KEY } from '../api';
 
 export default function Login() {
@@ -44,42 +44,21 @@ export default function Login() {
   }
 
   return (
-    <div className="login-wrapper">
-      <div className="login-box">
-        <div className="login-brand"><Brand /></div>
-        {notice && <p className="success-msg" role="status">{notice}</p>}
-        <form onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label htmlFor="login-username">Username</label>
-            <input
-              id="login-username"
-              type="text"
-              value={username}
-              onChange={e => setUsername(e.target.value)}
-              placeholder="admin"
-              autoFocus
-            />
-          </div>
-          <div className="form-group">
-            <label htmlFor="login-password">Password</label>
-            <input
-              id="login-password"
-              type="password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              placeholder="••••••••"
-            />
-          </div>
-          {error && <p className="error-msg">{error}</p>}
-          <button
-            type="submit"
-            className="btn btn-primary btn-block"
-            disabled={loading}
-          >
-            {loading ? <span className="spinner" /> : 'Log in'}
-          </button>
-        </form>
-      </div>
-    </div>
+    <Welcome title="Welcome back" lead={notice}>
+      <form onSubmit={handleSubmit}>
+        <div className="field">
+          <label htmlFor="login-username">Username</label>
+          <input id="login-username" value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" autoFocus />
+        </div>
+        <div className="field">
+          <label htmlFor="login-password">Password</label>
+          <input id="login-password" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" />
+        </div>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button type="submit" className="btn btn-main btn-block" disabled={loading}>
+          {loading ? <span className="spinner" /> : 'Log in'}
+        </button>
+      </form>
+    </Welcome>
   );
 }

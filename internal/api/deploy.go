@@ -171,7 +171,7 @@ func (h *AppsHandler) DeployNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	depID, queued, err := h.runDeploy(app, "manual")
+	depID, queued, err := h.runDeploy(app, deployTrigger(r))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to record deployment"})
 		return
@@ -198,20 +198,43 @@ func (h *AppsHandler) ListDeployments(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := make([]deploymentResponse, 0, len(deps))
-	for _, d := range deps {
-		item := deploymentResponse{
-			ID:          d.ID,
-			TriggeredBy: d.TriggeredBy,
-			Status:      d.Status,
-			Detail:      d.Detail,
-			CommitSHA:   d.CommitSHA,
-			CommitMsg:   d.CommitMsg,
-			StartedAt:   d.StartedAt,
-		}
-		if d.FinishedAt.Valid {
-			item.FinishedAt = &d.FinishedAt.String
-		}
-		resp = append(resp, item)
+	for i := range deps {
+		resp = append(resp, toDeploymentResponse(&deps[i]))
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func toDeploymentResponse(d *db.Deployment) deploymentResponse {
+	item := deploymentResponse{
+		ID:          d.ID,
+		TriggeredBy: d.TriggeredBy,
+		Status:      d.Status,
+		Detail:      d.Detail,
+		CommitSHA:   d.CommitSHA,
+		CommitMsg:   d.CommitMsg,
+		StartedAt:   d.StartedAt,
+	}
+	if d.FinishedAt.Valid {
+		item.FinishedAt = &d.FinishedAt.String
+	}
+	return item
+}
+
+// RecentDeployments lists the newest deployments across all apps.
+func (h *AppsHandler) RecentDeployments(w http.ResponseWriter, r *http.Request) {
+	deps, err := db.ListRecentDeployments(h.database, 20)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to list deployments"})
+		return
+	}
+	type recent struct {
+		deploymentResponse
+		AppID   string `json:"app_id"`
+		AppName string `json:"app_name"`
+	}
+	resp := make([]recent, 0, len(deps))
+	for i := range deps {
+		resp = append(resp, recent{toDeploymentResponse(&deps[i].Deployment), deps[i].AppID, deps[i].AppName})
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

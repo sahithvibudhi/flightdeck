@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/sahithvibudhi/flightdeck/internal/db"
+	"github.com/sahithvibudhi/flightdeck/internal/process"
 	"github.com/sahithvibudhi/flightdeck/internal/system"
 )
 
@@ -27,6 +28,21 @@ type Status struct {
 type Problem struct {
 	App     string `json:"app,omitempty"`
 	Message string `json:"message"`
+	// Down is true when visitors can't reach the app at all.
+	Down bool `json:"down,omitempty"`
+	// Reason is the app's own words for why it failed, from its log.
+	Reason string `json:"reason,omitempty"`
+	// MissingEnv is set when the reason is an environment variable the app
+	// needs and doesn't have.
+	MissingEnv string `json:"missing_env,omitempty"`
+	// LastGood is a version that worked, to roll back to.
+	LastGood *LastGood `json:"last_good,omitempty"`
+}
+
+type LastGood struct {
+	ID        string `json:"id"`
+	CommitSHA string `json:"commit_sha"`
+	CommitMsg string `json:"commit_msg"`
 }
 
 type AppStatus struct {
@@ -75,18 +91,42 @@ func (h *AppsHandler) Status(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case a.Status == "crashed":
 			problem(a.Name, "keeps crashing and is down")
-		case a.Status == "restarting":
+			h.explainCrash(&st.Problems[len(st.Problems)-1], &apps[i])
+		case a.Status == "restarting", h.pm.CrashLooping(a.ID):
 			problem(a.Name, "crashed and is restarting")
+			h.explainCrash(&st.Problems[len(st.Problems)-1], &apps[i])
 		case a.LastDeployStatus == "failed" && a.Status == "running":
 			problem(a.Name, "is up, but its last deploy failed")
 		case a.LastDeployStatus == "failed":
 			problem(a.Name, "is down after a failed deploy")
+			h.explainCrash(&st.Problems[len(st.Problems)-1], &apps[i])
 		case a.PortCheck == "mismatch":
 			problem(a.Name, "is running but nothing listens on its port %d", a.URLPort)
 		}
 	}
 	st.Healthy = len(st.Problems) == 0
 	writeJSON(w, http.StatusOK, st)
+}
+
+// explainCrash fills in why an app is down and what would fix it.
+func (h *AppsHandler) explainCrash(p *Problem, app *db.App) {
+	p.Down = true
+	p.Reason = process.CrashReason(app.LogPath)
+	if key := process.MissingEnv(p.Reason); key != "" {
+		p.MissingEnv = key
+		envs, _ := db.ListEnvs(h.database, app.ID)
+		for _, e := range envs {
+			if e.Key == key && e.Value != "" {
+				p.MissingEnv = "" // it is set by now, or something else is wrong
+			}
+		}
+	}
+	if !app.RepoURL.Valid {
+		return
+	}
+	if good, err := db.LastGoodDeployment(h.database, app.ID); err == nil && good != nil {
+		p.LastGood = &LastGood{ID: good.ID, CommitSHA: good.CommitSHA, CommitMsg: good.CommitMsg}
+	}
 }
 
 /*

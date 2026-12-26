@@ -1,82 +1,76 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, type CSSProperties } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  listApps, getStatus, createSampleApp, installRuntime, errMsg,
-  type App, type Status, type ServerSnapshot,
+  listApps, getStatus, getServerMetrics, listRecentDeployments, installRuntime, errMsg,
+  type App, type Status, type RecentDeployment, type Problem,
 } from '../api';
-import { relativeTime, exactTime, parseTimestamp } from '../lib/time';
-import { repoLabel } from '../lib/repo';
+import { relativeTime, exactTime, parseTimestamp, duration } from '../lib/time';
+import { memoryText, plural, deployedBy } from '../lib/format';
 import { appUrl } from '../lib/appUrl';
+import { calmMood } from '../lib/mood';
 import { toast } from '../components/toastBus';
 import Layout from '../components/Layout';
+import Hills, { type HillSample, type HillMark } from '../components/Hills';
+import SiteWindow from '../components/SiteWindow';
+import { FixButtons } from '../components/Fixes';
+import Deploy from './Deploy';
 
-function formatMemory(mb: number): string {
-  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
-  if (mb > 0) return `${mb.toFixed(1)} MB`;
-  return '—';
-}
-
-type SortKey = 'name' | 'status' | 'deployed';
-
-const statusRank: Record<string, number> = {
-  crashed: 0, error: 1, restarting: 2, deploying: 3, running: 4, stopped: 5,
-};
+// How many apps get a window. The rest are in the list.
+const SKYLINE = 5;
 
 export default function Apps() {
-  const [apps, setApps] = useState<App[]>([]);
+  const [loaded, setApps] = useState<App[] | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [samples, setSamples] = useState<HillSample[]>([]);
+  const [recent, setRecent] = useState<RecentDeployment[]>([]);
   const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<SortKey>('name');
-  const [sampleLoading, setSampleLoading] = useState(false);
-  const [repo, setRepo] = useState('');
   const [fixingCaddy, setFixingCaddy] = useState(false);
   const navigate = useNavigate();
 
-  const loadAll = useCallback(async () => {
+  const load = useCallback(async () => {
     await Promise.all([
-      listApps().then(setApps).catch(() => { /* transient */ }),
       getStatus().then(setStatus).catch(() => { /* transient */ }),
+      listRecentDeployments().then(setRecent).catch(() => { /* transient */ }),
+      getServerMetrics().then(m => setSamples(m.snapshots.map(s => ({
+        at: parseTimestamp(s.timestamp)?.getTime() ?? 0, cpu: s.cpu_percent, mem: s.memory_used_mb,
+      })))).catch(() => { /* transient */ }),
+      listApps().then(setApps).catch(() => { /* transient */ }),
     ]);
-    setLoaded(true);
   }, []);
 
   useEffect(() => {
-    loadAll();
-    const interval = setInterval(loadAll, 5000);
+    load();
+    const interval = setInterval(load, 5000);
     return () => clearInterval(interval);
-  }, [loadAll]);
+  }, [load]);
 
-  // "/" jumps to search, like every list UI worth using.
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      const t = e.target as HTMLElement;
-      if (e.key === '/' && t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA' && t.tagName !== 'SELECT') {
-        e.preventDefault();
-        document.querySelector<HTMLInputElement>('.app-search')?.focus();
-      }
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  const running = useMemo(() => new Set(recent.filter(d => d.status === 'running').map(d => d.app_id)), [recent]);
+  const problems = useMemo(() => status?.problems || [], [status]);
+  const down = problems.filter(p => p.down);
+  // An app in a crash loop is up for a second between crashes. It counts as
+  // down until it stays up, so nothing here flickers.
+  const apps = useMemo(() => loaded?.map(a => (
+    a.status === 'running' && problems.some(p => p.down && p.app === a.name) ? { ...a, status: 'crashed' } : a
+  )) ?? null, [loaded, problems]);
 
-  async function handleDeploySample() {
-    setSampleLoading(true);
-    try {
-      const app = await createSampleApp();
-      navigate(`/apps/${app.id}`);
-    } catch (err) {
-      toast(errMsg(err), 'error');
-    } finally {
-      setSampleLoading(false);
-    }
-  }
+  // Whatever needs you comes first, then what changed last.
+  const ordered = useMemo(() => {
+    const rank = (a: App) => (problems.some(p => p.app === a.name) ? 0 : running.has(a.id) ? 1 : a.status === 'running' ? 2 : 3);
+    const when = (a: App) => parseTimestamp(a.last_deploy_at || a.created_at)?.getTime() ?? 0;
+    return [...(apps || [])].sort((a, b) => rank(a) - rank(b) || when(b) - when(a) || a.name.localeCompare(b.name));
+  }, [apps, problems, running]);
 
-  async function handleFixCaddy() {
+  const listed = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return !q ? ordered : ordered.filter(a =>
+      [a.name, a.repo_url || '', ...a.domains].some(s => s.toLowerCase().includes(q)));
+  }, [ordered, query]);
+
+  async function fixCaddy() {
     setFixingCaddy(true);
     try {
       await installRuntime('caddy');
-      await loadAll();
+      await load();
     } catch (err) {
       toast(errMsg(err), 'error');
     } finally {
@@ -84,142 +78,101 @@ export default function Apps() {
     }
   }
 
-  const visibleApps = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const filtered = q
-      ? apps.filter(a =>
-          a.name.toLowerCase().includes(q) ||
-          (a.repo_url || '').toLowerCase().includes(q) ||
-          a.domains.some(d => d.toLowerCase().includes(q)))
-      : apps;
-    return [...filtered].sort((a, b) => {
-      if (sort === 'status') {
-        return (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9) || a.name.localeCompare(b.name);
-      }
-      if (sort === 'deployed') {
-        const ta = parseTimestamp(a.last_deploy_at || '')?.getTime() ?? 0;
-        const tb = parseTimestamp(b.last_deploy_at || '')?.getTime() ?? 0;
-        return tb - ta || a.name.localeCompare(b.name);
-      }
-      return a.name.localeCompare(b.name);
-    });
-  }, [apps, query, sort]);
+  if (apps === null) return <Layout mood={calmMood()} hero={<div className="hero-home" />} />;
+  if (apps.length === 0) return <Deploy first />;
+
+  const skyline = ordered.slice(0, SKYLINE);
+  const columns = { '--n': skyline.length } as CSSProperties;
+  const marks: HillMark[] = recent.map(d => ({
+    id: d.id,
+    at: parseTimestamp(d.started_at)?.getTime() ?? 0,
+    label: d.status === 'running' ? `${d.app_name} is deploying` : `${d.app_name}${d.status === 'failed' ? ' failed' : ''}`,
+    tone: d.status === 'running' ? 'busy' : d.status === 'failed' ? 'bad' : 'ok',
+  }));
 
   return (
-    <Layout>
-      <div className="container">
-
-        {status && !status.caddy.running && (
-          <div className="warning-banner fade-in">
-            <span>Domains and HTTPS are off because Caddy, the web server, isn't running.</span>
-            <button className="btn btn-secondary btn-sm" onClick={handleFixCaddy} disabled={fixingCaddy}>
-              {fixingCaddy ? <><span className="spinner" /> Setting up...</> : 'Set it up'}
-            </button>
+    <Layout
+      mood={down.length > 0 ? 'storm' : calmMood()}
+      hero={
+        <>
+          <div className="hero-home">
+            <Headline apps={apps} status={status} deploying={recent.filter(d => d.status === 'running').map(d => d.app_name)} />
+            {problems.length === 1 && down.length === 1 && <OneProblem apps={apps} problem={down[0]} />}
+            {status && !status.caddy.running && (
+              <div className="actions">
+                <button className="btn btn-main" onClick={fixCaddy} disabled={fixingCaddy}>
+                  {fixingCaddy ? <><span className="spinner" /> Setting it up</> : 'Set up Caddy'}
+                </button>
+              </div>
+            )}
           </div>
-        )}
-
-        {apps.length > 0 && (
-          <header className="overview fade-in">
-            <Headline apps={apps} status={status} />
-            {status?.server && <ServerUsage server={status.server} />}
-          </header>
-        )}
-
-        {apps.length > 3 && (
-          <div className="app-filters">
-            <input
-              type="search"
-              className="app-search"
-              placeholder="Search apps"
-              aria-label="Search apps"
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-            />
-            <select
-              className="app-sort"
-              aria-label="Sort apps"
-              value={sort}
-              onChange={e => setSort(e.target.value as SortKey)}
-            >
-              <option value="name">Sort: name</option>
-              <option value="status">Sort: status</option>
-              <option value="deployed">Sort: last deploy</option>
-            </select>
+          <div className="skyline" style={columns}>
+            {skyline.map(app => (
+              <Link
+                key={app.id}
+                to={`/apps/${app.id}`}
+                className={`rise rise-${app.status === 'running' ? 'up' : running.has(app.id) ? 'half' : 'down'}`}
+                aria-label={`${app.name}, ${running.has(app.id) ? 'deploying' : app.status}`}
+              >
+                <SiteWindow app={app} url={appUrl(app, status)} />
+              </Link>
+            ))}
           </div>
-        )}
+        </>
+      }
+      hills={<Hills of="This server" samples={samples} memTotal={status?.server?.memory_total_mb || 0} marks={marks} />}
+    >
+      <ul className="names" style={columns}>
+        {skyline.map(app => <AppName key={app.id} app={app} deploying={running.has(app.id)} problem={problems.find(p => p.app === app.name)} />)}
+      </ul>
 
-        {!loaded ? (
-          <div className="app-grid">
-            {[0, 1, 2].map(i => <div key={i} className="skeleton skeleton-card" />)}
-          </div>
-        ) : apps.length > 0 ? (
-          visibleApps.length > 0 ? (
-            <div className="app-grid">
-              {visibleApps.map(app => (
-                <div key={app.id} className="app-card">
-                  <div className="app-card-header">
-                    {/* Stretched link: the name anchor covers the card. */}
-                    <Link to={`/apps/${app.id}`} className="app-card-name app-card-link" title={app.name}>{app.name}</Link>
-                    <span className={`badge badge-${app.status}`}>{app.status}</span>
-                  </div>
+      <section className={`all-apps ${apps.length > SKYLINE ? '' : 'phone-only'}`}>
+        <div className="section-head">
+          <h2>All apps</h2>
+          {apps.length > SKYLINE && (
+            <input type="search" className="search" placeholder="Find an app" aria-label="Find an app" value={query} onChange={e => setQuery(e.target.value)} />
+          )}
+        </div>
+        <ul className="rows">
+          {listed.map(app => {
+            const url = appUrl(app, status);
+            return (
+              <li key={app.id} className="app-row">
+                <Link to={`/apps/${app.id}`} className="app-row-link">
+                  <Dot app={app} deploying={running.has(app.id)} />
+                  <strong>{app.name}</strong>
+                </Link>
+                <span className="dim app-row-note">{note(app, running.has(app.id), problems.find(p => p.app === app.name))}</span>
+                <span className="dim num">{app.status === 'running' ? memoryText(app.memory_mb) : ''}</span>
+                {app.status === 'running' && url
+                  ? <a className="app-row-url" href={url.href} target="_blank" rel="noreferrer">{url.label}</a>
+                  : <span />}
+              </li>
+            );
+          })}
+        </ul>
+        {listed.length === 0 && <p className="dim">No app matches "{query}".</p>}
+      </section>
 
-                  <div className={`app-card-repo ${!app.repo_url ? 'app-card-repo-none' : ''}`} title={app.repo_url || undefined}>
-                    {app.repo_url ? repoLabel(app.repo_url) : 'No repository'}
-                  </div>
-
-                  <CardUrl app={app} status={status} />
-
-                  <div className="app-card-footer">
-                    <span>
-                      {app.status === 'running' && `${formatMemory(app.memory_mb)} · ${app.cpu_percent}% CPU`}
-                    </span>
-                    {app.last_deploy_at ? (
-                      <span
-                        className={`app-card-deployed ${app.last_deploy_status === 'failed' ? 'app-card-deployed-failed' : ''}`}
-                        title={exactTime(app.last_deploy_at)}
-                      >
-                        {app.last_deploy_status === 'failed' ? 'failed deploy' : 'deployed'} {relativeTime(app.last_deploy_at)}
-                      </span>
-                    ) : (
-                      <span className="app-card-deployed" title={exactTime(app.created_at)}>
-                        created {relativeTime(app.created_at)}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="list-empty">No apps match "{query}".</p>
-          )
-        ) : (
-          <div className="first-app fade-in">
-            <h1 className="step-title">Deploy your first app</h1>
-            <p className="step-subtitle">Paste a Git repository. Flightdeck works out how to build and run it.</p>
-            <form
-              className="first-app-form"
-              onSubmit={e => { e.preventDefault(); navigate(`/deploy?repo=${encodeURIComponent(repo.trim())}`); }}
-            >
-              <input
-                className="input-lg"
-                aria-label="Repository URL"
-                value={repo}
-                onChange={e => setRepo(e.target.value)}
-                placeholder="https://github.com/you/your-app"
-                autoFocus
-              />
-              <button type="submit" className="btn btn-primary btn-lg" disabled={!repo.trim()}>Continue</button>
-            </form>
-            <div className="first-app-alt">
-              <button className="btn-link" onClick={handleDeploySample} disabled={sampleLoading}>
-                {sampleLoading ? 'Starting...' : 'Try a sample app'}
-              </button>
-              <Link to="/deploy" className="btn-link">Upload a zip or use a folder</Link>
-              <Link to="/settings?tab=agents" className="btn-link">Deploy with a coding agent</Link>
-            </div>
-          </div>
-        )}
-      </div>
+      {recent.length > 0 && (
+        <section>
+          <h2>Lately</h2>
+          <ul className="rows">
+            {recent.slice(0, 6).map(d => (
+              <li key={d.id}>
+                <button className="lately" onClick={() => navigate(`/apps/${d.app_id}?tab=deployments`)}>
+                  <span className="mono dim lately-sha">{d.commit_sha.slice(0, 7)}</span>
+                  <strong>{d.app_name}</strong>
+                  <span className="lately-msg">{d.commit_msg || 'Deployed'}</span>
+                  <span className={d.status === 'failed' ? 'bad' : 'dim'}>{d.status === 'failed' ? 'Failed' : d.status === 'running' ? 'Deploying' : deployedBy(d.triggered_by)}</span>
+                  <span className="dim" title={exactTime(d.started_at)}>{relativeTime(d.started_at)}</span>
+                  <span className="dim num">{duration(d.started_at, d.finished_at)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </Layout>
   );
 }
@@ -229,64 +182,85 @@ The one thing people open a dashboard to find out, said in words. The
 server decides what counts as a problem, so this, the CLI, and agents
 always agree.
 */
-function Headline({ apps, status }: { apps: App[]; status: Status | null }) {
-  // The missing web server has its own banner with a fix button.
-  const problems = (status?.problems || []).filter(p => p.app || status?.caddy.running);
-  const running = apps.filter(a => a.status === 'running').length;
+function Headline({ apps, status, deploying }: { apps: App[]; status: Status | null; deploying: string[] }) {
+  const problems = status?.problems || [];
+  const up = apps.filter(a => a.status === 'running').length;
+  const coming = deploying.length === 1 ? ` ${deploying[0]} is on its way.` : deploying.length > 1 ? ` ${deploying.length} are on their way.` : '';
 
-  if (problems.length > 0) {
+  if (problems.length === 1) {
+    const [p] = problems;
+    return p.down ? (
+      <>
+        <h1>{p.app} is down</h1>
+        <p className="lead">{p.reason ? <>Its log says: <q>{p.reason}</q></> : 'It keeps crashing, and its log is empty.'}</p>
+      </>
+    ) : (
+      <>
+        <h1>One thing to look at</h1>
+        <p className="lead"><ProblemText apps={apps} problem={p} /></p>
+      </>
+    );
+  }
+  if (problems.length > 1) {
     return (
-      <div>
-        <h1 className="headline"><span className="beacon beacon-warn" />{problems.length === 1 ? 'One thing needs' : `${problems.length} things need`} a look</h1>
-        <ul className="problems">
-          {problems.map(p => {
-            const app = apps.find(a => a.name === p.app);
-            return (
-              <li key={(p.app || '') + p.message}>
-                {app && <Link to={`/apps/${app.id}`}>{app.name}</Link>} {p.message}
-              </li>
-            );
-          })}
+      <>
+        <h1>{problems.length} things to look at</h1>
+        <ul className="lead problems">
+          {problems.slice(0, 4).map(p => <li key={(p.app || '') + p.message}><ProblemText apps={apps} problem={p} /></li>)}
+          {problems.length > 4 && <li>and {problems.length - 4} more</li>}
         </ul>
-      </div>
+      </>
+    );
+  }
+  if (up === 0) {
+    return (
+      <>
+        <h1>{deploying.length > 0 ? 'Nearly there' : 'Nothing is up'}</h1>
+        <p className="lead">{coming.trim() || 'Open an app and press Start to bring it back.'}</p>
+      </>
     );
   }
   return (
-    <h1 className="headline">
-      <span className={`beacon ${running > 0 ? 'beacon-ok' : ''}`} />
-      {running === 0 ? 'Nothing is running'
-        : running < apps.length ? `${running} of ${apps.length} apps running`
-          : running === 1 ? 'Your app is running' : `All ${running} apps are running`}
-    </h1>
+    <>
+      <h1>{calmMood() === 'night' ? 'All quiet' : 'All clear'}</h1>
+      <p className="lead">{apps.length === 1 ? 'Your app is up.' : up === apps.length ? `All ${up} apps are up.` : `${plural(up, 'app is', 'apps are')} up.`}{coming}</p>
+    </>
   );
 }
 
-function ServerUsage({ server }: { server: ServerSnapshot }) {
-  const gb = (mb: number) => (mb / 1024).toFixed(mb < 10240 ? 1 : 0);
-  const rows: [string, string, number][] = [
-    ['CPU', `${server.cpu_percent.toFixed(0)}%`, server.cpu_percent],
-    ['Memory', `${gb(server.memory_used_mb)} of ${gb(server.memory_total_mb)} GB`, 100 * server.memory_used_mb / (server.memory_total_mb || 1)],
-    ['Disk', `${gb(server.disk_used_mb)} of ${gb(server.disk_total_mb)} GB`, 100 * server.disk_used_mb / (server.disk_total_mb || 1)],
-  ];
-  return (
-    <dl className="usage">
-      {rows.map(([label, text, pct]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{text}</dd>
-          <span className={`usage-bar ${pct >= 90 ? 'usage-bar-high' : ''}`}><span style={{ width: `${Math.min(pct, 100)}%` }} /></span>
-        </div>
-      ))}
-    </dl>
-  );
+function ProblemText({ apps, problem }: { apps: App[]; problem: Problem }) {
+  const app = apps.find(a => a.name === problem.app);
+  if (!app) return <>{problem.message}.</>;
+  return <><Link to={`/apps/${app.id}`}>{app.name}</Link> {problem.message}.</>;
 }
 
-function CardUrl({ app, status }: { app: App; status: Status | null }) {
-  const url = app.status === 'running' || app.domains.length > 0 ? appUrl(app, status) : null;
-  if (!url) return <span className="app-card-url">No address while stopped</span>;
+function OneProblem({ apps, problem }: { apps: App[]; problem: Problem }) {
+  const navigate = useNavigate();
+  const app = apps.find(a => a.name === problem.app);
+  if (!app) return null;
+  return <FixButtons app={app} problem={problem} onLog={() => navigate(`/apps/${app.id}?tab=logs`)} />;
+}
+
+function Dot({ app, deploying }: { app: App; deploying: boolean }) {
+  const tone = deploying ? 'busy' : app.status === 'running' ? 'ok' : app.status === 'stopped' ? 'off' : 'bad';
+  return <span className={`dot dot-${tone}`} />;
+}
+
+function note(app: App, deploying: boolean, problem?: Problem): string {
+  if (deploying) return 'Deploying now';
+  if (problem?.down) return 'Down, it keeps crashing';
+  if (app.status === 'stopped') return 'Stopped';
+  if (problem) return `It ${problem.message}`;
+  if (!app.last_deploy_at) return `Added ${relativeTime(app.created_at)}`;
+  return [app.last_deploy_msg, relativeTime(app.last_deploy_at)].filter(Boolean).join(', ');
+}
+
+function AppName({ app, deploying, problem }: { app: App; deploying: boolean; problem?: Problem }) {
   return (
-    <a className="app-card-url app-card-domain-link" href={url.href} target="_blank" rel="noreferrer" title={url.label}>
-      {url.label}
-    </a>
+    <li>
+      <Link to={`/apps/${app.id}`} title={app.name}><Dot app={app} deploying={deploying} /><strong>{app.name}</strong></Link>
+      <span className={problem?.down ? 'bad' : 'dim'}>{note(app, deploying, problem)}</span>
+      {app.status === 'running' && <span className="dim num">{memoryText(app.memory_mb)}</span>}
+    </li>
   );
 }

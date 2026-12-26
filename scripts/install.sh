@@ -68,17 +68,17 @@ mkdir -p /var/flightdeck/caddy
 
 # Best-effort dependencies: git (for GitHub deploys) and Caddy (for
 # domains + automatic SSL). Failures are not fatal — both can be
-# installed later from the Settings page.
+# installed later from the Server page.
 if ! command -v git >/dev/null 2>&1; then
   echo "Installing git..."
   if command -v apt-get >/dev/null 2>&1; then
-    apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git >/dev/null 2>&1 || echo "  git install failed — install it later from Settings."
+    apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git >/dev/null 2>&1 || echo "  git install failed — install it later from the Server page."
   elif command -v yum >/dev/null 2>&1; then
-    yum install -y -q git || echo "  git install failed — install it later from Settings."
+    yum install -y -q git || echo "  git install failed — install it later from the Server page."
   elif command -v apk >/dev/null 2>&1; then
-    apk add --quiet git || echo "  git install failed — install it later from Settings."
+    apk add --quiet git || echo "  git install failed — install it later from the Server page."
   else
-    echo "  No supported package manager found — install git later from Settings."
+    echo "  No supported package manager found — install git later from the Server page."
   fi
 fi
 
@@ -89,7 +89,7 @@ if ! command -v caddy >/dev/null 2>&1; then
     echo "  Installed $(caddy version 2>/dev/null | head -c 40)"
   else
     rm -f /usr/local/bin/caddy
-    echo "  Caddy download failed — install it later from Settings."
+    echo "  Caddy download failed — install it later from the Server page."
   fi
 fi
 
